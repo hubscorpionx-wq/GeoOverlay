@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,8 +27,20 @@ jobs:
       - name: Compila APK debug
         run: gradle assembleDebug --no-daemon
 
-      - name: Carica APK
+      - name: Rinomina APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk GeoOverlay.apk
+
+      - name: Carica APK (artefatto)
         uses: actions/upload-artifact@v4
         with:
           name: GeoOverlay-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: GeoOverlay.apk
+
+      - name: Pubblica APK (link diretto per il telefono)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: GeoOverlay (ultima build)
+          body: "Scarica GeoOverlay.apk qui sotto e aprilo sul telefono per installarlo."
+          make_latest: true
+          files: GeoOverlay.apk
