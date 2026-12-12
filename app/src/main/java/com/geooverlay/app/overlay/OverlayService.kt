@@ -162,7 +162,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             DrawingRenderer.Style(
                 lineAlpha = settings.lineAlpha,
                 lineWidthDp = settings.lineWidthDp,
-                showProjection = settings.showProjection,
+                showPocketLines = settings.showPocketLines,
                 showReflection = settings.showReflection,
                 showBouncePoints = settings.showBouncePoints,
                 showCoordinates = settings.showCoordinates,

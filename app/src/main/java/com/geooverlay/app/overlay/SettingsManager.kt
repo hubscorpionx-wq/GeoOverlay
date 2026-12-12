@@ -71,9 +71,9 @@ class SettingsManager(context: Context) {
         get() = prefs.getFloat(K_SENS, 1f)
         set(v) = prefs.edit().putFloat(K_SENS, v.coerceIn(0.1f, 1f)).apply()
 
-    var showProjection: Boolean
-        get() = prefs.getBoolean(K_SHOW_PROJ, true)
-        set(v) = prefs.edit().putBoolean(K_SHOW_PROJ, v).apply()
+    var showPocketLines: Boolean
+        get() = prefs.getBoolean(K_SHOW_POCKETS, true)
+        set(v) = prefs.edit().putBoolean(K_SHOW_POCKETS, v).apply()
     var showReflection: Boolean
         get() = prefs.getBoolean(K_SHOW_REFL, true)
         set(v) = prefs.edit().putBoolean(K_SHOW_REFL, v).apply()
@@ -119,7 +119,7 @@ class SettingsManager(context: Context) {
         const val K_LINE_W = "line_width"
         const val K_ASPECT = "aspect"
         const val K_SENS = "sensitivity"
-        const val K_SHOW_PROJ = "show_projection"
+        const val K_SHOW_POCKETS = "show_pocket_lines"
         const val K_SHOW_REFL = "show_reflection"
         const val K_SHOW_HITS = "show_hits"
         const val K_SHOW_COORDS = "show_coords"

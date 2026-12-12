@@ -54,7 +54,7 @@ L'APK viene compilato anche in automatico su GitHub: scheda Actions → ultima e
 |---|---|---|
 | Diretta | blu, 1° tratto | segmento dal target principale al target secondario |
 | Riflessione | blu | prosegue dal secondario riflettendosi sulle pareti per N rimbalzi |
-| Proiezione | viola | retta secondario → principale prolungata oltre il principale fino al bordo, poi N rimbalzi |
+| Buche | blu scuro | 6 linee dal target principale verso i 4 angoli e il centro dei 2 lati lunghi |
 
 - Il riflesso è speculare: un impatto su un lato verticale inverte la componente x della direzione, uno su un lato orizzontale la componente y. Un impatto esattamente su un angolo le inverte entrambe.
 - Il target secondario è memorizzato come parametro t ∈ [0,1) lungo il perimetro, in senso orario a partire dall'angolo in alto a sinistra.

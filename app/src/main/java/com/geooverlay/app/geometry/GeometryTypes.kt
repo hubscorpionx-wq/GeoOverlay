@@ -73,8 +73,10 @@ data class GeometryResult(
     val secondarySides: Set<Side>,
     /** Linea diretta principale → secondario. */
     val direct: Segment?,
-    /** Proiezione (viola): dal secondario attraverso il principale, prolungata con rimbalzi. */
-    val projection: TracePath,
+    /** Le 6 buche: 4 angoli + centro dei 2 lati lunghi. */
+    val pockets: List<Vec2>,
+    /** Linee guida dal target principale verso ciascuna buca. */
+    val pocketLines: List<Segment>,
     /** Riflessione (blu): dal principale verso il secondario, riflessa sul bordo e oltre. */
     val reflection: TracePath,
 )

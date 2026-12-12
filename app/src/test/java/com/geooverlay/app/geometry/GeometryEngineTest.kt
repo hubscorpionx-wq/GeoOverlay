@@ -67,13 +67,15 @@ class GeometryEngineTest {
     }
 
     @Test
-    fun projectionIsCollinearWithTargets() {
+    fun sixPocketLinesToCornersAndLongSideMiddles() {
         val main = Vec2(80.0, 60.0)
         val r = GeometryEngine.compute(b, main, 0.1, 0)
-        val sec = r.secondaryPoint
-        val end = r.projection.segments.first().end
-        val cross = (main.x - sec.x) * (end.y - sec.y) - (main.y - sec.y) * (end.x - sec.x)
-        assertEquals(0.0, cross, 1e-6)
+        assertEquals(6, r.pocketLines.size)
+        val ends = r.pocketLines.map { it.end }.toSet()
+        assertTrue(ends.containsAll(b.corners))
+        assertTrue(Vec2(100.0, 0.0) in ends)
+        assertTrue(Vec2(100.0, 100.0) in ends)
+        r.pocketLines.forEach { assertEquals(main, it.start) }
     }
 
     @Test

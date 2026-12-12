@@ -26,7 +26,7 @@ class DrawingRenderer(private val density: Float) {
     data class Style(
         val lineAlpha: Int,
         val lineWidthDp: Float,
-        val showProjection: Boolean,
+        val showPocketLines: Boolean,
         val showReflection: Boolean,
         val showBouncePoints: Boolean,
         val showCoordinates: Boolean,
@@ -35,7 +35,7 @@ class DrawingRenderer(private val density: Float) {
 
     private fun dp(v: Float) = v * density
 
-    private val purple = Color.rgb(176, 86, 255)
+    private val pocketBlue = Color.rgb(70, 120, 255)
     private val blue = Color.rgb(56, 142, 255)
 
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -83,7 +83,7 @@ class DrawingRenderer(private val density: Float) {
         drawArea(canvas, r, style)
 
         val lw = dp(style.lineWidthDp)
-        if (style.showProjection) drawPath(canvas, r.projection, purple, style.lineAlpha, lw, style.showBouncePoints)
+        if (style.showPocketLines) drawPocketLines(canvas, r, style.lineAlpha, lw)
         if (style.showReflection) drawPath(canvas, r.reflection, blue, style.lineAlpha, lw, style.showBouncePoints)
         // Linea diretta tra i due target, sempre visibile (anche se i percorsi sono disattivati).
         if (!style.showReflection) r.direct?.let { drawSegment(canvas, it, blue, style.lineAlpha, lw) }
@@ -189,6 +189,22 @@ class DrawingRenderer(private val density: Float) {
             strokePaint.alpha = 220
             strokePaint.strokeWidth = dp(1f)
             canvas.drawCircle(x, y, rad, strokePaint)
+        }
+    }
+
+    /** 6 linee guida dal target principale alle buche, più un anello su ogni buca. */
+    private fun drawPocketLines(canvas: Canvas, r: GeometryResult, alpha: Int, width: Float) {
+        r.pocketLines.forEach { drawSegment(canvas, it, pocketBlue, alpha, width) }
+        r.pockets.forEach { p ->
+            val x = p.x.toFloat(); val y = p.y.toFloat()
+            strokePaint.color = Color.BLACK
+            strokePaint.alpha = 160
+            strokePaint.strokeWidth = dp(2.4f)
+            canvas.drawCircle(x, y, dp(6f), strokePaint)
+            strokePaint.color = pocketBlue
+            strokePaint.alpha = 230
+            strokePaint.strokeWidth = dp(1.2f)
+            canvas.drawCircle(x, y, dp(6f), strokePaint)
         }
     }
 

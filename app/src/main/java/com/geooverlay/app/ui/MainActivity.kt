@@ -106,7 +106,7 @@ class MainActivity : Activity() {
         col.addView(header("Geometria"))
         col.addView(slider("Rimbalzi sulle pareti", 0, SettingsManager.MAX_BOUNCES, settings.bounces,
             { "$it" }) { settings.bounces = it })
-        col.addView(check("Proiezione (viola)", settings.showProjection) { settings.showProjection = it })
+        col.addView(check("Linee verso le 6 buche (4 angoli + 2 lati)", settings.showPocketLines) { settings.showPocketLines = it })
         col.addView(check("Riflessione (blu)", settings.showReflection) { settings.showReflection = it })
         col.addView(check("Punti di rimbalzo", settings.showBouncePoints) { settings.showBouncePoints = it })
         col.addView(check("Aggancio agli angoli per il target sul perimetro", settings.cornerSnap) { settings.cornerSnap = it })

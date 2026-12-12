@@ -160,6 +160,22 @@ object GeometryEngine {
         return TracePath(segments, hits)
     }
 
+    // ---------------------------------------------------------------- buche
+
+    /**
+     * Le 6 buche dell'area: i 4 angoli più il punto centrale dei due lati lunghi
+     * (sopra e sotto se l'area è orizzontale, a sinistra e a destra se è verticale).
+     */
+    fun pockets(b: Bounds): List<Vec2> {
+        val c = b.center
+        val middles = if (b.width >= b.height) {
+            listOf(Vec2(c.x, b.top), Vec2(c.x, b.bottom))
+        } else {
+            listOf(Vec2(b.left, c.y), Vec2(b.right, c.y))
+        }
+        return listOf(b.topLeft, middles[0], b.topRight, b.bottomRight, middles[1], b.bottomLeft)
+    }
+
     // ---------------------------------------------------------------- calcolo completo
 
     /**
@@ -176,12 +192,13 @@ object GeometryEngine {
 
         val direct = if (degenerate) null else Segment(main, sec, 0)
 
-        // Viola: linea secondario → principale prolungata oltre il principale fino al bordo, poi rimbalzi.
-        val projection = if (degenerate) TracePath.EMPTY else trace(b, main, main - sec, bounces)
+        // Linee guida dal principale verso le 6 buche.
+        val pockets = pockets(b)
+        val pocketLines = pockets.filter { it.distanceTo(main) > 1e-6 }.map { Segment(main, it, 0) }
 
         // Blu: dal principale al secondario (primo segmento = linea diretta), riflessa nel punto del secondario.
         val reflection = if (degenerate) TracePath.EMPTY else trace(b, main, toSec, bounces)
 
-        return GeometryResult(b, main, sec, secSides, direct, projection, reflection)
+        return GeometryResult(b, main, sec, secSides, direct, pockets, pocketLines, reflection)
     }
 }
