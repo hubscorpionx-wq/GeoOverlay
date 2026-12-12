@@ -1,0 +1,132 @@
+package com.geooverlay.app.overlay
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/**
+ * Persistenza di layout e preferenze (SharedPreferences).
+ * Coordinate dell'area in pixel schermo; target principale normalizzato (u, v) in [0,1];
+ * target secondario come parametro del perimetro t in [0,1).
+ */
+class SettingsManager(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    // ---- Layout area (−1 = non ancora inizializzata)
+    var areaLeft: Float
+        get() = prefs.getFloat(K_AREA_L, -1f)
+        set(v) = prefs.edit().putFloat(K_AREA_L, v).apply()
+    var areaTop: Float
+        get() = prefs.getFloat(K_AREA_T, -1f)
+        set(v) = prefs.edit().putFloat(K_AREA_T, v).apply()
+    var areaWidth: Float
+        get() = prefs.getFloat(K_AREA_W, -1f)
+        set(v) = prefs.edit().putFloat(K_AREA_W, v).apply()
+    var areaHeight: Float
+        get() = prefs.getFloat(K_AREA_H, -1f)
+        set(v) = prefs.edit().putFloat(K_AREA_H, v).apply()
+
+    fun saveArea(l: Float, t: Float, w: Float, h: Float) {
+        prefs.edit().putFloat(K_AREA_L, l).putFloat(K_AREA_T, t)
+            .putFloat(K_AREA_W, w).putFloat(K_AREA_H, h).apply()
+    }
+
+    // ---- Target
+    var mainU: Float
+        get() = prefs.getFloat(K_MAIN_U, 0.5f)
+        set(v) = prefs.edit().putFloat(K_MAIN_U, v).apply()
+    var mainV: Float
+        get() = prefs.getFloat(K_MAIN_V, 0.5f)
+        set(v) = prefs.edit().putFloat(K_MAIN_V, v).apply()
+    var perimeterT: Float
+        get() = prefs.getFloat(K_PERIM_T, 0.125f)
+        set(v) = prefs.edit().putFloat(K_PERIM_T, v).apply()
+
+    fun saveTargets(u: Float, v: Float, t: Float) {
+        prefs.edit().putFloat(K_MAIN_U, u).putFloat(K_MAIN_V, v).putFloat(K_PERIM_T, t).apply()
+    }
+
+    // ---- Preferenze grafiche / geometriche
+    var bounces: Int
+        get() = prefs.getInt(K_BOUNCES, 2)
+        set(v) = prefs.edit().putInt(K_BOUNCES, v.coerceIn(0, MAX_BOUNCES)).apply()
+
+    /** Opacità linee 0..255. */
+    var lineAlpha: Int
+        get() = prefs.getInt(K_ALPHA, 170)
+        set(v) = prefs.edit().putInt(K_ALPHA, v.coerceIn(30, 255)).apply()
+
+    var lineWidthDp: Float
+        get() = prefs.getFloat(K_LINE_W, 1.5f)
+        set(v) = prefs.edit().putFloat(K_LINE_W, v.coerceIn(0.5f, 6f)).apply()
+
+    /** Rapporto larghezza/altezza; 0 = libero. */
+    var aspectRatio: Float
+        get() = prefs.getFloat(K_ASPECT, 2f)
+        set(v) = prefs.edit().putFloat(K_ASPECT, if (v < 0f) 0f else v).apply()
+
+    /** Fattore di trascinamento dei target (1 = 1:1, 0.25 = precisione fine). */
+    var dragSensitivity: Float
+        get() = prefs.getFloat(K_SENS, 1f)
+        set(v) = prefs.edit().putFloat(K_SENS, v.coerceIn(0.1f, 1f)).apply()
+
+    var showProjection: Boolean
+        get() = prefs.getBoolean(K_SHOW_PROJ, true)
+        set(v) = prefs.edit().putBoolean(K_SHOW_PROJ, v).apply()
+    var showReflection: Boolean
+        get() = prefs.getBoolean(K_SHOW_REFL, true)
+        set(v) = prefs.edit().putBoolean(K_SHOW_REFL, v).apply()
+    var showBouncePoints: Boolean
+        get() = prefs.getBoolean(K_SHOW_HITS, true)
+        set(v) = prefs.edit().putBoolean(K_SHOW_HITS, v).apply()
+    var showCoordinates: Boolean
+        get() = prefs.getBoolean(K_SHOW_COORDS, false)
+        set(v) = prefs.edit().putBoolean(K_SHOW_COORDS, v).apply()
+    var cornerSnap: Boolean
+        get() = prefs.getBoolean(K_SNAP, true)
+        set(v) = prefs.edit().putBoolean(K_SNAP, v).apply()
+
+    /** Riporta area e target ai valori predefiniti (l'overlay attivo si riposiziona). */
+    fun resetLayout() {
+        prefs.edit()
+            .putFloat(K_AREA_L, -1f).putFloat(K_AREA_T, -1f)
+            .putFloat(K_AREA_W, -1f).putFloat(K_AREA_H, -1f)
+            .putFloat(K_MAIN_U, 0.5f).putFloat(K_MAIN_V, 0.5f).putFloat(K_PERIM_T, 0.125f)
+            .putLong(K_RESET, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun register(l: SharedPreferences.OnSharedPreferenceChangeListener) =
+        prefs.registerOnSharedPreferenceChangeListener(l)
+
+    fun unregister(l: SharedPreferences.OnSharedPreferenceChangeListener) =
+        prefs.unregisterOnSharedPreferenceChangeListener(l)
+
+    companion object {
+        const val PREFS = "geo_overlay"
+        const val MAX_BOUNCES = 8
+
+        const val K_AREA_L = "area_l"
+        const val K_AREA_T = "area_t"
+        const val K_AREA_W = "area_w"
+        const val K_AREA_H = "area_h"
+        const val K_MAIN_U = "main_u"
+        const val K_MAIN_V = "main_v"
+        const val K_PERIM_T = "perim_t"
+        const val K_BOUNCES = "bounces"
+        const val K_ALPHA = "line_alpha"
+        const val K_LINE_W = "line_width"
+        const val K_ASPECT = "aspect"
+        const val K_SENS = "sensitivity"
+        const val K_SHOW_PROJ = "show_projection"
+        const val K_SHOW_REFL = "show_reflection"
+        const val K_SHOW_HITS = "show_hits"
+        const val K_SHOW_COORDS = "show_coords"
+        const val K_SNAP = "corner_snap"
+        const val K_RESET = "reset_token"
+
+        /** Chiavi che il servizio aggiorna da solo durante il trascinamento (da ignorare nel listener). */
+        val LAYOUT_KEYS = setOf(K_AREA_L, K_AREA_T, K_AREA_W, K_AREA_H, K_MAIN_U, K_MAIN_V, K_PERIM_T)
+    }
+}

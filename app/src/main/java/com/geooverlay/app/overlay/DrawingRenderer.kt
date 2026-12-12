@@ -1,0 +1,270 @@
+package com.geooverlay.app.overlay
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import com.geooverlay.app.geometry.GeometryResult
+import com.geooverlay.app.geometry.Segment
+import com.geooverlay.app.geometry.Side
+import com.geooverlay.app.geometry.TracePath
+import com.geooverlay.app.geometry.Vec2
+import java.util.Locale
+import kotlin.math.max
+
+/**
+ * Disegna su Canvas il risultato del GeometryEngine. Non contiene matematica di dominio:
+ * riceve punti già calcolati e si occupa solo dello stile.
+ *
+ * Effetto "leggermente 3D": ogni linea ha un'ombra scura sfalsata sotto, i cerchi hanno
+ * un gradiente radiale con riflesso e un doppio contorno nero/bianco.
+ */
+class DrawingRenderer(private val density: Float) {
+
+    data class Style(
+        val lineAlpha: Int,
+        val lineWidthDp: Float,
+        val showProjection: Boolean,
+        val showReflection: Boolean,
+        val showBouncePoints: Boolean,
+        val showCoordinates: Boolean,
+        val controlsVisible: Boolean,
+    )
+
+    private fun dp(v: Float) = v * density
+
+    private val purple = Color.rgb(176, 86, 255)
+    private val blue = Color.rgb(56, 142, 255)
+
+    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.BLACK
+    }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.argb(200, 255, 255, 255)
+    }
+    private val borderShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.argb(110, 0, 0, 0)
+    }
+    private val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.SQUARE
+        color = Color.WHITE
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 11f * density
+        setShadowLayer(2f * density, 0f, 0f, Color.BLACK)
+    }
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(150, 20, 20, 30)
+    }
+    private val handleStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.argb(230, 255, 255, 255)
+    }
+
+    private val path = Path()
+
+    fun draw(canvas: Canvas, r: GeometryResult, style: Style, moveHandle: Vec2?) {
+        drawArea(canvas, r, style)
+
+        val lw = dp(style.lineWidthDp)
+        if (style.showProjection) drawPath(canvas, r.projection, purple, style.lineAlpha, lw, style.showBouncePoints)
+        if (style.showReflection) drawPath(canvas, r.reflection, blue, style.lineAlpha, lw, style.showBouncePoints)
+        // Linea diretta tra i due target, sempre visibile (anche se i percorsi sono disattivati).
+        if (!style.showReflection) r.direct?.let { drawSegment(canvas, it, blue, style.lineAlpha, lw) }
+
+        drawTarget(canvas, r.secondaryPoint, dp(11f), Color.rgb(0, 229, 255), r.secondarySides.size >= 2)
+        drawTarget(canvas, r.mainPoint, dp(15f), Color.rgb(255, 210, 60), false)
+
+        if (style.controlsVisible && moveHandle != null) drawMoveHandle(canvas, moveHandle)
+        if (style.showCoordinates) drawCoordinates(canvas, r)
+    }
+
+    // ---------------------------------------------------------------- area
+
+    private fun drawArea(canvas: Canvas, r: GeometryResult, style: Style) {
+        val b = r.bounds
+        val l = b.left.toFloat(); val t = b.top.toFloat(); val rr = b.right.toFloat(); val bb = b.bottom.toFloat()
+        val off = dp(1f)
+        borderShadow.strokeWidth = dp(2f)
+        canvas.drawRect(l + off, t + off, rr + off, bb + off, borderShadow)
+        borderPaint.strokeWidth = dp(1f)
+        canvas.drawRect(l, t, rr, bb, borderPaint)
+
+        // Angoli chiaramente marcati (staffe a L); più evidenti quando i controlli sono visibili.
+        val len = dp(if (style.controlsVisible) 18f else 12f)
+        cornerPaint.strokeWidth = dp(if (style.controlsVisible) 3.5f else 2.5f)
+        shadowPaint.alpha = 120
+        shadowPaint.strokeWidth = cornerPaint.strokeWidth + dp(1.5f)
+        for (p in listOf(shadowPaint, cornerPaint)) {
+            val o = if (p === shadowPaint) off else 0f
+            corner(canvas, l + o, t + o, len, len, p)
+            corner(canvas, rr + o, t + o, -len, len, p)
+            corner(canvas, rr + o, bb + o, -len, -len, p)
+            corner(canvas, l + o, bb + o, len, -len, p)
+        }
+        if (style.controlsVisible) {
+            for (c in b.corners) drawHandleDot(canvas, c.x.toFloat(), c.y.toFloat(), dp(7f))
+        }
+    }
+
+    private fun corner(canvas: Canvas, x: Float, y: Float, dx: Float, dy: Float, p: Paint) {
+        path.reset()
+        path.moveTo(x + dx, y)
+        path.lineTo(x, y)
+        path.lineTo(x, y + dy)
+        canvas.drawPath(path, p)
+    }
+
+    private fun drawHandleDot(canvas: Canvas, x: Float, y: Float, radius: Float) {
+        canvas.drawCircle(x, y, radius, handlePaint)
+        handleStroke.strokeWidth = dp(1.5f)
+        canvas.drawCircle(x, y, radius, handleStroke)
+    }
+
+    private fun drawMoveHandle(canvas: Canvas, p: Vec2) {
+        val x = p.x.toFloat(); val y = p.y.toFloat()
+        val w = dp(22f); val h = dp(9f)
+        canvas.drawRoundRect(x - w, y - h, x + w, y + h, h, h, handlePaint)
+        handleStroke.strokeWidth = dp(1.5f)
+        canvas.drawRoundRect(x - w, y - h, x + w, y + h, h, h, handleStroke)
+        // Freccette a croce: icona "sposta"
+        handleStroke.strokeWidth = dp(1.2f)
+        canvas.drawLine(x - dp(10f), y, x + dp(10f), y, handleStroke)
+        canvas.drawLine(x, y - dp(5f), x, y + dp(5f), handleStroke)
+    }
+
+    // ---------------------------------------------------------------- linee
+
+    private fun drawSegment(canvas: Canvas, s: Segment, color: Int, alpha: Int, width: Float) {
+        val off = max(dp(1f), width * 0.6f)
+        shadowPaint.strokeWidth = width + dp(1f)
+        shadowPaint.alpha = (alpha * 0.45f).toInt()
+        canvas.drawLine(s.start.x.toFloat() + off, s.start.y.toFloat() + off,
+            s.end.x.toFloat() + off, s.end.y.toFloat() + off, shadowPaint)
+
+        linePaint.color = color
+        linePaint.alpha = alpha
+        linePaint.strokeWidth = width
+        canvas.drawLine(s.start.x.toFloat(), s.start.y.toFloat(), s.end.x.toFloat(), s.end.y.toFloat(), linePaint)
+
+        // Filo di luce centrale per il volume.
+        linePaint.color = Color.WHITE
+        linePaint.alpha = (alpha * 0.35f).toInt()
+        linePaint.strokeWidth = max(width * 0.35f, dp(0.4f))
+        canvas.drawLine(s.start.x.toFloat(), s.start.y.toFloat(), s.end.x.toFloat(), s.end.y.toFloat(), linePaint)
+    }
+
+    private fun drawPath(canvas: Canvas, tp: TracePath, color: Int, alpha: Int, width: Float, hitsVisible: Boolean) {
+        tp.segments.forEach { seg ->
+            // I segmenti successivi sfumano leggermente per distinguere l'ordine dei rimbalzi.
+            val a = (alpha * (1f - 0.12f * seg.index)).toInt().coerceAtLeast(alpha / 3)
+            drawSegment(canvas, seg, color, a, width)
+        }
+        if (!hitsVisible) return
+        // Punti di rimbalzo (escluso l'ultimo impatto, che è il termine della traiettoria).
+        tp.hits.forEachIndexed { i, hit ->
+            val x = hit.point.x.toFloat(); val y = hit.point.y.toFloat()
+            val rad = dp(if (i == tp.hits.lastIndex) 2.5f else 3.5f)
+            fillPaint.shader = null
+            fillPaint.color = color
+            fillPaint.alpha = alpha
+            canvas.drawCircle(x, y, rad, fillPaint)
+            strokePaint.color = Color.WHITE
+            strokePaint.alpha = 220
+            strokePaint.strokeWidth = dp(1f)
+            canvas.drawCircle(x, y, rad, strokePaint)
+        }
+    }
+
+    // ---------------------------------------------------------------- target
+
+    private fun drawTarget(canvas: Canvas, p: Vec2, radius: Float, dotColor: Int, atCorner: Boolean) {
+        val x = p.x.toFloat(); val y = p.y.toFloat()
+
+        // Ombra morbida
+        fillPaint.shader = null
+        fillPaint.color = Color.argb(70, 0, 0, 0)
+        canvas.drawCircle(x + dp(1.5f), y + dp(2f), radius + dp(1.5f), fillPaint)
+
+        // Riempimento a sfera semitrasparente (riflesso in alto a sinistra).
+        fillPaint.shader = RadialGradient(
+            x - radius * 0.35f, y - radius * 0.4f, radius * 1.3f,
+            intArrayOf(Color.argb(90, 255, 255, 255), Color.argb(25, 255, 255, 255), Color.argb(45, 0, 0, 0)),
+            floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP,
+        )
+        canvas.drawCircle(x, y, radius, fillPaint)
+        fillPaint.shader = null
+
+        // Doppio contorno: nero esterno + bianco interno → leggibile su qualsiasi sfondo.
+        strokePaint.color = Color.BLACK
+        strokePaint.alpha = 230
+        strokePaint.strokeWidth = dp(3.2f)
+        canvas.drawCircle(x, y, radius, strokePaint)
+        strokePaint.color = Color.WHITE
+        strokePaint.alpha = 255
+        strokePaint.strokeWidth = dp(1.4f)
+        canvas.drawCircle(x, y, radius, strokePaint)
+
+        // Mirino sottile
+        strokePaint.alpha = 150
+        strokePaint.strokeWidth = dp(0.8f)
+        val g = radius * 0.45f
+        canvas.drawLine(x - radius + dp(2f), y, x - g, y, strokePaint)
+        canvas.drawLine(x + g, y, x + radius - dp(2f), y, strokePaint)
+        canvas.drawLine(x, y - radius + dp(2f), x, y - g, strokePaint)
+        canvas.drawLine(x, y + g, x, y + radius - dp(2f), strokePaint)
+
+        // Punto centrale evidenziato
+        val dot = dp(2.6f)
+        fillPaint.color = Color.BLACK
+        canvas.drawCircle(x, y, dot + dp(1.2f), fillPaint)
+        fillPaint.color = dotColor
+        canvas.drawCircle(x, y, dot, fillPaint)
+        fillPaint.color = Color.WHITE
+        canvas.drawCircle(x - dot * 0.35f, y - dot * 0.35f, dot * 0.35f, fillPaint)
+
+        if (atCorner) {
+            strokePaint.color = dotColor
+            strokePaint.alpha = 200
+            strokePaint.strokeWidth = dp(1f)
+            canvas.drawCircle(x, y, radius + dp(4f), strokePaint)
+        }
+    }
+
+    // ---------------------------------------------------------------- coordinate
+
+    private fun drawCoordinates(canvas: Canvas, r: GeometryResult) {
+        val b = r.bounds
+        val m = r.mainPoint
+        val s = r.secondaryPoint
+        val side = when {
+            r.secondarySides.size >= 2 -> "angolo"
+            Side.TOP in r.secondarySides -> "lato sup."
+            Side.RIGHT in r.secondarySides -> "lato dx"
+            Side.BOTTOM in r.secondarySides -> "lato inf."
+            else -> "lato sx"
+        }
+        val l1 = String.format(Locale.US, "P1  x=%.1f  y=%.1f", m.x - b.left, m.y - b.top)
+        val l2 = String.format(Locale.US, "P2  x=%.1f  y=%.1f  (%s)", s.x - b.left, s.y - b.top, side)
+        val x = b.left.toFloat() + dp(6f)
+        val y = b.bottom.toFloat() + dp(14f)
+        canvas.drawText(l1, x, y, textPaint)
+        canvas.drawText(l2, x, y + dp(13f), textPaint)
+    }
+}

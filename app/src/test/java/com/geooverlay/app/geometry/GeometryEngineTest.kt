@@ -1,0 +1,84 @@
+package com.geooverlay.app.geometry
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GeometryEngineTest {
+    private val b = Bounds(0.0, 0.0, 200.0, 100.0)
+    private val eps = 1e-6
+
+    @Test
+    fun perimeterRoundTrip() {
+        for (i in 0 until 600) {
+            val t = i / 600.0
+            val p = GeometryEngine.pointOnPerimeter(b, t)
+            val back = GeometryEngine.perimeterParamOf(b, p)
+            val d = minOf(kotlin.math.abs(back - t), 1 - kotlin.math.abs(back - t))
+            assertTrue("t=$t back=$back", d < 1e-9)
+        }
+    }
+
+    @Test
+    fun perimeterCorners() {
+        assertEquals(Vec2(0.0, 0.0), GeometryEngine.pointOnPerimeter(b, 0.0))
+        assertEquals(Vec2(200.0, 0.0), GeometryEngine.pointOnPerimeter(b, 200.0 / 600.0))
+        assertEquals(Vec2(200.0, 100.0), GeometryEngine.pointOnPerimeter(b, 300.0 / 600.0))
+        assertEquals(Vec2(0.0, 100.0), GeometryEngine.pointOnPerimeter(b, 500.0 / 600.0))
+    }
+
+    @Test
+    fun rayHitsRightWall() {
+        val hit = GeometryEngine.castRay(b, Vec2(100.0, 50.0), Vec2(1.0, 0.0))
+        assertNotNull(hit)
+        assertEquals(200.0, hit!!.point.x, eps)
+        assertEquals(50.0, hit.point.y, eps)
+        assertEquals(setOf(Side.RIGHT), hit.sides)
+    }
+
+    @Test
+    fun rayIntoCornerReflectsBothAxes() {
+        val hit = GeometryEngine.castRay(b, Vec2(100.0, 50.0), Vec2(2.0, 1.0))!!
+        assertTrue(hit.isCorner)
+        val r = GeometryEngine.reflect(Vec2(2.0, 1.0), hit.sides)
+        assertEquals(Vec2(-2.0, -1.0), r)
+    }
+
+    @Test
+    fun traceProducesBouncesPlusOneSegments() {
+        val path = GeometryEngine.trace(b, Vec2(50.0, 50.0), Vec2(1.0, 0.7), 4)
+        assertEquals(5, path.segments.size)
+        // Segmenti consecutivi collegati e tutti i punti dentro l'area.
+        for (i in 1 until path.segments.size) {
+            assertEquals(path.segments[i - 1].end, path.segments[i].start)
+        }
+        path.segments.forEach { assertTrue(b.contains(it.end)) }
+    }
+
+    @Test
+    fun reflectionStartsWithDirectLine() {
+        val t = 0.1
+        val r = GeometryEngine.compute(b, Vec2(80.0, 60.0), t, 2)
+        val sec = GeometryEngine.pointOnPerimeter(b, t)
+        val first = r.reflection.segments.first()
+        assertEquals(sec.x, first.end.x, 1e-6)
+        assertEquals(sec.y, first.end.y, 1e-6)
+    }
+
+    @Test
+    fun projectionIsCollinearWithTargets() {
+        val main = Vec2(80.0, 60.0)
+        val r = GeometryEngine.compute(b, main, 0.1, 0)
+        val sec = r.secondaryPoint
+        val end = r.projection.segments.first().end
+        val cross = (main.x - sec.x) * (end.y - sec.y) - (main.y - sec.y) * (end.x - sec.x)
+        assertEquals(0.0, cross, 1e-6)
+    }
+
+    @Test
+    fun snapToCornerWorksAcrossZero() {
+        val t = 1.0 - 2.0 / 600.0 // 2px prima dell'angolo in alto a sinistra
+        assertEquals(0.0, GeometryEngine.snapToCorner(b, t, 4.0), eps)
+    }
+}
