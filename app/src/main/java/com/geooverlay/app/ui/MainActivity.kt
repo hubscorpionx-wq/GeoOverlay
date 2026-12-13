@@ -107,6 +107,8 @@ class MainActivity : Activity() {
         col.addView(slider("Rimbalzi sulle pareti", 0, SettingsManager.MAX_BOUNCES, settings.bounces,
             { "$it" }) { settings.bounces = it })
         col.addView(check("Linee verso le 6 buche (4 angoli + 2 lati)", settings.showPocketLines) { settings.showPocketLines = it })
+        col.addView(slider("Rientro dei punti finali dal bordo", 0, 80, settings.pocketInsetDp.toInt(),
+            { "$it dp" }) { settings.pocketInsetDp = it.toFloat() })
         col.addView(check("Riflessione (blu)", settings.showReflection) { settings.showReflection = it })
         col.addView(check("Punti di rimbalzo", settings.showBouncePoints) { settings.showBouncePoints = it })
         col.addView(check("Aggancio agli angoli per il target sul perimetro", settings.cornerSnap) { settings.cornerSnap = it })
@@ -131,7 +133,8 @@ class MainActivity : Activity() {
         // --- Proporzioni
         col.addView(header("Proporzioni area"))
         col.addView(aspectSelector())
-        col.addView(note("Trascinando un singolo lato le proporzioni diventano libere."))
+        col.addView(note("Per spostare o ridimensionare l'area tocca ⤢ nella barra, poi ✓ per salvare o ↺ per annullare. " +
+            "Trascinando un singolo lato le proporzioni diventano libere."))
 
         col.addView(Button(this).apply {
             text = "Reimposta area e target"
@@ -145,7 +148,7 @@ class MainActivity : Activity() {
         col.addView(note(
             "• Trascina il cerchio grande (giallo al centro) per il target principale.\n" +
                 "• Trascina il cerchio piccolo (azzurro al centro) lungo il bordo: resta sempre sul perimetro.\n" +
-                "• Trascina gli angoli per ridimensionare, la maniglia sopra il bordo per spostare.\n" +
+                "• Tocca ⤢ nella barra per spostare e ridimensionare l'area, poi ✓ per salvare.\n" +
                 "• ◉ nella barra nasconde i controlli: restano solo le linee e il tocco passa tutto all'app sotto."
         ))
 

@@ -17,7 +17,8 @@ import kotlin.math.abs
 
 /**
  * Barra di controllo flottante e trascinabile:
- *  ✥ trascina la barra · ◉ mostra/nasconde i controlli · ◀ ▶ passo fine del target secondario
+ *  ✥ trascina la barra · ◉ mostra/nasconde i controlli · ⤢ modalità resize (✓ salva, ↺ annulla)
+ *  ◀ ▶ passo fine del target secondario
  *  ⚙ impostazioni · ✕ chiude l'overlay
  */
 @SuppressLint("ClickableViewAccessibility")
@@ -29,6 +30,8 @@ class ControlBar(
 ) {
     interface Actions {
         fun onToggleControls()
+        fun onResizeToggle()
+        fun onResizeCancel()
         fun onStepSecondary(pixels: Double)
         fun onStepEnd()
         fun onOpenSettings()
@@ -57,17 +60,24 @@ class ControlBar(
     private val handler = Handler(Looper.getMainLooper())
     private val grip = button(context, "✥")
     private val toggle = button(context, "◉")
+    private val resize = button(context, "⤢")
+    private val cancel = button(context, "↺")
     private val left = button(context, "◀")
     private val right = button(context, "▶")
     private val settings = button(context, "⚙")
     private val close = button(context, "✕")
-    private val hideable = listOf(left, right, settings, close)
+    private val hideable = listOf(resize, left, right, settings, close)
     private var attached = false
+    private var resizeMode = false
+    private var controlsVisible = true
 
     init {
-        listOf(grip, toggle, left, right, settings, close).forEach { root.addView(it) }
+        listOf(grip, toggle, resize, cancel, left, right, settings, close).forEach { root.addView(it) }
+        cancel.visibility = View.GONE
         setupDrag()
         toggle.setOnClickListener { actions.onToggleControls() }
+        resize.setOnClickListener { actions.onResizeToggle() }
+        cancel.setOnClickListener { actions.onResizeCancel() }
         settings.setOnClickListener { actions.onOpenSettings() }
         close.setOnClickListener { actions.onClose() }
         setupRepeat(left, -1.0)
@@ -103,9 +113,19 @@ class ControlBar(
     }
 
     fun setControlsVisible(visible: Boolean) {
+        controlsVisible = visible
         hideable.forEach { it.visibility = if (visible) View.VISIBLE else View.GONE }
+        cancel.visibility = if (visible && resizeMode) View.VISIBLE else View.GONE
         toggle.text = if (visible) "◉" else "○"
         toggle.alpha = if (visible) 1f else 0.7f
+    }
+
+    /** In modalità resize ⤢ diventa ✓ (salva) e compare ↺ (annulla). */
+    fun setResizeMode(on: Boolean) {
+        resizeMode = on
+        resize.text = if (on) "✓" else "⤢"
+        resize.setTextColor(if (on) Color.rgb(120, 230, 140) else Color.WHITE)
+        cancel.visibility = if (on && controlsVisible) View.VISIBLE else View.GONE
     }
 
     private fun setupDrag() {

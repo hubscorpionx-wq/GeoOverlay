@@ -32,6 +32,7 @@ class DrawingRenderer(private val density: Float) {
         val showBouncePoints: Boolean,
         val showCoordinates: Boolean,
         val controlsVisible: Boolean,
+        val resizeMode: Boolean,
     )
 
     /** Elementi di controllo da disegnare (solo quando i controlli sono visibili). */
@@ -107,7 +108,7 @@ class DrawingRenderer(private val density: Float) {
         drawTarget(canvas, r.secondaryPoint, dp(11f), Color.rgb(0, 229, 255), r.secondarySides.size >= 2)
         drawTarget(canvas, r.mainPoint, dp(15f), Color.rgb(255, 210, 60), false)
 
-        if (style.controlsVisible) {
+        if (style.controlsVisible && style.resizeMode) {
             handles.moveHandle?.let { drawMoveHandle(canvas, it) }
             handles.edges.forEachIndexed { i, p -> drawEdgeHandle(canvas, p, vertical = i % 2 == 1) }
         }
@@ -122,12 +123,13 @@ class DrawingRenderer(private val density: Float) {
         val off = dp(1f)
         borderShadow.strokeWidth = dp(2f)
         canvas.drawRect(l + off, t + off, rr + off, bb + off, borderShadow)
+        borderPaint.color = if (style.resizeMode) Color.rgb(255, 210, 60) else Color.argb(200, 255, 255, 255)
         borderPaint.strokeWidth = dp(1f)
         canvas.drawRect(l, t, rr, bb, borderPaint)
 
         // Angoli chiaramente marcati (staffe a L); più evidenti quando i controlli sono visibili.
-        val len = dp(if (style.controlsVisible) 18f else 12f)
-        cornerPaint.strokeWidth = dp(if (style.controlsVisible) 3.5f else 2.5f)
+        val len = dp(if (style.resizeMode) 18f else 12f)
+        cornerPaint.strokeWidth = dp(if (style.resizeMode) 3.5f else 2.5f)
         shadowPaint.alpha = 120
         shadowPaint.strokeWidth = cornerPaint.strokeWidth + dp(1.5f)
         for (p in listOf(shadowPaint, cornerPaint)) {
@@ -137,7 +139,7 @@ class DrawingRenderer(private val density: Float) {
             corner(canvas, rr + o, bb + o, -len, -len, p)
             corner(canvas, l + o, bb + o, len, -len, p)
         }
-        if (style.controlsVisible) {
+        if (style.resizeMode) {
             for (c in b.corners) drawHandleDot(canvas, c.x.toFloat(), c.y.toFloat(), dp(7f))
         }
     }
@@ -239,19 +241,23 @@ class DrawingRenderer(private val density: Float) {
         }
     }
 
-    /** 6 linee guida dal target principale alle buche, più un anello su ogni buca. */
+    /** 6 linee guida dal target principale alle buche, con un pallino dove finisce ognuna. */
     private fun drawPocketLines(canvas: Canvas, r: GeometryResult, alpha: Int, width: Float) {
         r.pocketLines.forEach { drawSegment(canvas, it, pocketBlue, alpha, width) }
         r.pockets.forEach { p ->
+            // Pallino pieno con bordo nero e riflesso: dove finisce ogni linea.
             val x = p.x.toFloat(); val y = p.y.toFloat()
-            strokePaint.color = Color.BLACK
-            strokePaint.alpha = 160
-            strokePaint.strokeWidth = dp(2.4f)
-            canvas.drawCircle(x, y, dp(6f), strokePaint)
-            strokePaint.color = pocketBlue
-            strokePaint.alpha = 230
-            strokePaint.strokeWidth = dp(1.2f)
-            canvas.drawCircle(x, y, dp(6f), strokePaint)
+            val rad = dp(4.5f)
+            fillPaint.shader = null
+            fillPaint.color = Color.BLACK
+            fillPaint.alpha = 200
+            canvas.drawCircle(x, y, rad + dp(1.3f), fillPaint)
+            fillPaint.color = pocketBlue
+            fillPaint.alpha = 255
+            canvas.drawCircle(x, y, rad, fillPaint)
+            fillPaint.color = Color.WHITE
+            fillPaint.alpha = 200
+            canvas.drawCircle(x - rad * 0.3f, y - rad * 0.3f, rad * 0.35f, fillPaint)
         }
     }
 

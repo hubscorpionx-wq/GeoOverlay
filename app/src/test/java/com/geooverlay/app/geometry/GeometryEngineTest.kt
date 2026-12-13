@@ -83,4 +83,12 @@ class GeometryEngineTest {
         val t = 1.0 - 2.0 / 600.0 // 2px prima dell'angolo in alto a sinistra
         assertEquals(0.0, GeometryEngine.snapToCorner(b, t, 4.0), eps)
     }
+
+    @Test
+    fun pocketsAreInsetInsideTheArea() {
+        val p = GeometryEngine.pockets(b, 10.0)
+        assertEquals(Vec2(10.0, 10.0), p[0])
+        assertEquals(Vec2(100.0, 10.0), p[1])
+        assertEquals(Vec2(190.0, 90.0), p[3])
+    }
 }

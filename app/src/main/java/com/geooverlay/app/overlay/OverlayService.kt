@@ -54,6 +54,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     private var screenH = 0
 
     private var controlsVisible = true
+    private var resizeMode = false
+    private var resizeSnapshot: com.geooverlay.app.geometry.Bounds? = null
     private var density = 1f
     private var started = false
 
@@ -100,7 +102,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                 override fun onDrag(totalDx: Double, totalDy: Double) {
                     boundary.resizeFromCorner(c, totalDx, totalDy); refresh()
                 }
-                override fun onDragEnd() = boundary.save()
+                override fun onDragEnd() {}
             }).also { it.attach() }
         }
 
@@ -114,7 +116,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                 override fun onDrag(totalDx: Double, totalDy: Double) {
                     boundary.resizeFromEdge(e, totalDx, totalDy); refresh()
                 }
-                override fun onDragEnd() = boundary.save()
+                override fun onDragEnd() {}
             }).also { it.attach() }
         }
 
@@ -123,7 +125,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             override fun onDrag(totalDx: Double, totalDy: Double) {
                 boundary.moveBy(totalDx, totalDy); refresh()
             }
-            override fun onDragEnd() = boundary.save()
+            override fun onDragEnd() {}
         }).also { it.attach() }
 
         // Maniglie sfalsate: si trascina da qui e il dito non copre il target.
@@ -162,6 +164,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
         controlBar = ControlBar(this, wm, density, object : ControlBar.Actions {
             override fun onToggleControls() = setControlsVisible(!controlsVisible)
+            override fun onResizeToggle() = setResizeMode(!resizeMode, save = true)
+            override fun onResizeCancel() = setResizeMode(false, save = false)
             override fun onStepSecondary(pixels: Double) {
                 targets.stepSecondary(pixels); refresh()
             }
@@ -185,11 +189,30 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         refresh()
     }
 
+    /**
+     * Modalità resize: solo qui l'area si sposta e si ridimensiona.
+     * Uscendo con save = true la nuova area viene salvata, altrimenti si torna a quella di prima.
+     */
+    private fun setResizeMode(on: Boolean, save: Boolean) {
+        if (on == resizeMode) return
+        if (on) {
+            resizeSnapshot = boundary.bounds
+        } else {
+            if (save) boundary.save() else resizeSnapshot?.let { boundary.restore(it) }
+            resizeSnapshot = null
+        }
+        resizeMode = on
+        applyHandleVisibility()
+        controlBar.setResizeMode(on)
+        refresh()
+    }
+
     private fun applyHandleVisibility() {
         val v = controlsVisible
-        cornerHandles.values.forEach { it.setVisible(v) }
-        edgeHandles.values.forEach { it.setVisible(v) }
-        moveHandle.setVisible(v)
+        val r = v && resizeMode
+        cornerHandles.values.forEach { it.setVisible(r) }
+        edgeHandles.values.forEach { it.setVisible(r) }
+        moveHandle.setVisible(r)
         mainHandle.setVisible(v)
         secondaryHandle.setVisible(v)
         mainGrip.setVisible(v && settings.offsetGrips)
@@ -202,7 +225,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     private fun refresh() {
         val b = boundary.bounds
         val main = targets.mainPoint()
-        val result = GeometryEngine.compute(b, main, targets.perimeterT, settings.bounces)
+        val result = GeometryEngine.compute(b, main, targets.perimeterT, settings.bounces, (settings.pocketInsetDp * density).toDouble())
 
         val handleOffset = 40.0 * density
         val movePoint = boundary.moveHandlePoint(handleOffset)
@@ -220,6 +243,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                 showBouncePoints = settings.showBouncePoints,
                 showCoordinates = settings.showCoordinates,
                 controlsVisible = controlsVisible,
+                resizeMode = resizeMode,
             ),
             DrawingRenderer.Handles(
                 moveHandle = movePoint,
@@ -330,7 +354,6 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     override fun onDestroy() {
         if (started) {
             settings.unregister(this)
-            boundary.save()
             targets.save()
             controlBar.detach()
             mainHandle.detach()

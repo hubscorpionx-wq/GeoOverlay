@@ -92,6 +92,11 @@ class SettingsManager(context: Context) {
         get() = prefs.getBoolean(K_GRIPS, true)
         set(v) = prefs.edit().putBoolean(K_GRIPS, v).apply()
 
+    /** Rientro dei 6 punti finali delle linee dal bordo verso l'interno, in dp. */
+    var pocketInsetDp: Float
+        get() = prefs.getFloat(K_POCKET_INSET, 14f)
+        set(v) = prefs.edit().putFloat(K_POCKET_INSET, v.coerceIn(0f, 80f)).apply()
+
     /** Riporta area e target ai valori predefiniti (l'overlay attivo si riposiziona). */
     fun resetLayout() {
         prefs.edit()
@@ -130,6 +135,7 @@ class SettingsManager(context: Context) {
         const val K_SHOW_COORDS = "show_coords"
         const val K_SNAP = "corner_snap"
         const val K_GRIPS = "offset_grips"
+        const val K_POCKET_INSET = "pocket_inset"
         const val K_RESET = "reset_token"
 
         /** Chiavi che il servizio aggiorna da solo durante il trascinamento (da ignorare nel listener). */

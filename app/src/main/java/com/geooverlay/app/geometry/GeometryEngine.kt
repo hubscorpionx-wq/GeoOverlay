@@ -1,6 +1,7 @@
 package com.geooverlay.app.geometry
 
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -166,14 +167,20 @@ object GeometryEngine {
      * Le 6 buche dell'area: i 4 angoli più il punto centrale dei due lati lunghi
      * (sopra e sotto se l'area è orizzontale, a sinistra e a destra se è verticale).
      */
-    fun pockets(b: Bounds): List<Vec2> {
+    fun pockets(b: Bounds, insetPx: Double = 0.0): List<Vec2> {
+        // Rientro verso l'interno, limitato perché i punti non si incrocino.
+        val i = insetPx.coerceIn(0.0, max(0.0, min(b.width, b.height) / 2.0 - 1.0))
         val c = b.center
+        val l = b.left + i
+        val t = b.top + i
+        val r = b.right - i
+        val bt = b.bottom - i
         val middles = if (b.width >= b.height) {
-            listOf(Vec2(c.x, b.top), Vec2(c.x, b.bottom))
+            listOf(Vec2(c.x, t), Vec2(c.x, bt))
         } else {
-            listOf(Vec2(b.left, c.y), Vec2(b.right, c.y))
+            listOf(Vec2(l, c.y), Vec2(r, c.y))
         }
-        return listOf(b.topLeft, middles[0], b.topRight, b.bottomRight, middles[1], b.bottomLeft)
+        return listOf(Vec2(l, t), middles[0], Vec2(r, t), Vec2(r, bt), middles[1], Vec2(l, bt))
     }
 
     // ---------------------------------------------------------------- calcolo completo
@@ -183,7 +190,7 @@ object GeometryEngine {
      * @param mainPoint target principale (libero nell'area).
      * @param perimeterT parametro del target secondario (vincolato al perimetro).
      */
-    fun compute(b: Bounds, mainPoint: Vec2, perimeterT: Double, bounces: Int): GeometryResult {
+    fun compute(b: Bounds, mainPoint: Vec2, perimeterT: Double, bounces: Int, pocketInset: Double = 0.0): GeometryResult {
         val main = b.clamp(mainPoint)
         val sec = pointOnPerimeter(b, perimeterT)
         val secSides = sidesAt(b, sec)
@@ -193,7 +200,7 @@ object GeometryEngine {
         val direct = if (degenerate) null else Segment(main, sec, 0)
 
         // Linee guida dal principale verso le 6 buche.
-        val pockets = pockets(b)
+        val pockets = pockets(b, pocketInset)
         val pocketLines = pockets.filter { it.distanceTo(main) > 1e-6 }.map { Segment(main, it, 0) }
 
         // Blu: dal principale al secondario (primo segmento = linea diretta), riflessa nel punto del secondario.

@@ -77,6 +77,11 @@ class BoundaryController(
 
     // ------------------------------------------------------------ spostamento
 
+    /** Ripristina un'area salvata in precedenza (annulla del resize). */
+    fun restore(b: Bounds) {
+        bounds = b
+    }
+
     fun beginDrag() {
         dragStart = bounds
     }
