@@ -24,6 +24,7 @@ L'APK viene compilato anche in automatico su GitHub: scheda Actions → ultima e
    - **Lati**: la barretta al centro di un lato sposta solo quel lato (le proporzioni diventano libere).
    - **Maniglie sfalsate**: l'anello collegato a ogni target con una linea tratteggiata lo sposta senza coprirlo col dito.
    - **Maniglia sopra il bordo**: sposta l'area.
+   - **Lente di ingrandimento**: mentre trascini un target, in un angolo compare la zona attorno al target ingrandita con un mirino al centro. All'avvio Android chiede il permesso di registrazione schermo: scegli "Schermo intero". Si disattiva nelle impostazioni.
    - **Barra**:
      - ✥ trascina la barra (un tocco mostra o nasconde i controlli)
      - ◉ mostra o nasconde i controlli

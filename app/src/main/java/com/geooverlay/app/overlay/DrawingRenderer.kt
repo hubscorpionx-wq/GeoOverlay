@@ -107,7 +107,7 @@ class DrawingRenderer(private val density: Float) {
         if (style.controlsVisible) handles.grips.forEach { (target, grip) -> drawGrip(canvas, target, grip) }
 
         drawTarget(canvas, r.secondaryPoint, dp(11f), Color.rgb(0, 229, 255), r.secondarySides.size >= 2)
-        drawTarget(canvas, r.mainPoint, dp(15f), Color.rgb(255, 210, 60), false, scope = true)
+        drawTarget(canvas, r.mainPoint, dp(11f), Color.rgb(255, 210, 60), false, scope = true)
 
         if (style.controlsVisible && style.resizeMode) {
             handles.moveHandle?.let { drawMoveHandle(canvas, it) }

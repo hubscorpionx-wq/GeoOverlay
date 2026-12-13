@@ -41,6 +41,9 @@ object OverlayWindows {
         BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
     ).apply { alpha = 0.8f }
 
+    /** Finestra di dimensioni fisse, senza flag di tocco aggiuntivi. */
+    fun floatingParams(w: Int, h: Int) = base(w, h, BASE_FLAGS)
+
     /** Finestra piccola che riceve il tocco solo dentro i propri limiti. */
     fun touchParams(w: Int, h: Int) = base(
         w, h,

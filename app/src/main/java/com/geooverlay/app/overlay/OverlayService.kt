@@ -1,5 +1,6 @@
 package com.geooverlay.app.overlay
 
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,6 +11,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
+import android.graphics.Color
 import android.graphics.Point
 import android.os.Build
 import android.os.IBinder
@@ -55,6 +57,9 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     private var screenH = 0
 
     private var controlsVisible = true
+    private lateinit var magnifier: Magnifier
+    /** Target che la lente sta ingrandendo: 0 nessuno, 1 principale, 2 sul bordo. */
+    private var magnifierTarget = 0
     private var resizeMode = false
     private var resizeSnapshot: com.geooverlay.app.geometry.Bounds? = null
     private var density = 1f
@@ -67,13 +72,18 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             stopSelf()
             return START_NOT_STICKY
         }
-        startInForeground()
         if (!started) {
+            val projCode = intent?.getIntExtra(EXTRA_PROJ_CODE, 0) ?: 0
+            @Suppress("DEPRECATION")
+            val projData: Intent? = intent?.getParcelableExtra(EXTRA_PROJ_DATA)
+            val withProjection = projData != null && projCode == Activity.RESULT_OK
+            startInForeground(withProjection)
             if (!Settings.canDrawOverlays(this)) {
                 stopSelf()
                 return START_NOT_STICKY
             }
             setupOverlay()
+            if (withProjection) magnifier.startCapture(projCode, projData!!, screenW, screenH)
             started = true
             isRunning = true
         }
@@ -94,6 +104,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         renderer = DrawingRenderer(density)
 
         canvasView = OverlayCanvasView(this, renderer)
+        magnifier = Magnifier(this, wm, density)
         wm.addView(canvasView, OverlayWindows.drawingParams())
 
         val cornerSize = (44 * density).toInt()
@@ -131,36 +142,52 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
         // Maniglie sfalsate: si trascina da qui e il dito non copre il target.
         secondaryGrip = HandleWindow(this, wm, (52 * density).toInt(), object : HandleWindow.Listener {
-            override fun onDragStart() = targets.beginSecondaryDrag()
+            override fun onDragStart() {
+                targets.beginSecondaryDrag(); startMagnifier(2)
+            }
             override fun onDrag(totalDx: Double, totalDy: Double) {
                 targets.dragSecondary(totalDx, totalDy); refresh()
             }
-            override fun onDragEnd() = targets.save()
+            override fun onDragEnd() {
+                targets.save(); stopMagnifier()
+            }
         }).also { it.attach() }
 
         mainGrip = HandleWindow(this, wm, (56 * density).toInt(), object : HandleWindow.Listener {
-            override fun onDragStart() = targets.beginMainDrag()
+            override fun onDragStart() {
+                targets.beginMainDrag(); startMagnifier(1)
+            }
             override fun onDrag(totalDx: Double, totalDy: Double) {
                 targets.dragMain(totalDx, totalDy); refresh()
             }
-            override fun onDragEnd() = targets.save()
+            override fun onDragEnd() {
+                targets.save(); stopMagnifier()
+            }
         }).also { it.attach() }
 
         // Il secondario viene aggiunto prima del principale: se si sovrappongono, il principale ha la precedenza.
         secondaryHandle = HandleWindow(this, wm, (48 * density).toInt(), object : HandleWindow.Listener {
-            override fun onDragStart() = targets.beginSecondaryDrag()
+            override fun onDragStart() {
+                targets.beginSecondaryDrag(); startMagnifier(2)
+            }
             override fun onDrag(totalDx: Double, totalDy: Double) {
                 targets.dragSecondary(totalDx, totalDy); refresh()
             }
-            override fun onDragEnd() = targets.save()
+            override fun onDragEnd() {
+                targets.save(); stopMagnifier()
+            }
         }).also { it.attach() }
 
         mainHandle = HandleWindow(this, wm, (56 * density).toInt(), object : HandleWindow.Listener {
-            override fun onDragStart() = targets.beginMainDrag()
+            override fun onDragStart() {
+                targets.beginMainDrag(); startMagnifier(1)
+            }
             override fun onDrag(totalDx: Double, totalDy: Double) {
                 targets.dragMain(totalDx, totalDy); refresh()
             }
-            override fun onDragEnd() = targets.save()
+            override fun onDragEnd() {
+                targets.save(); stopMagnifier()
+            }
         }).also { it.attach() }
 
         controlBar = ControlBar(this, wm, density, object : ControlBar.Actions {
@@ -214,6 +241,19 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         refresh()
     }
 
+    private fun startMagnifier(which: Int) {
+        if (!settings.magnifier || !magnifier.isCapturing) return
+        magnifierTarget = which
+        magnifier.zoom = settings.magnifierZoom
+        magnifier.show(if (which == 1) Color.rgb(255, 210, 60) else Color.rgb(0, 229, 255))
+        refresh()
+    }
+
+    private fun stopMagnifier() {
+        magnifierTarget = 0
+        magnifier.hide()
+    }
+
     private fun applyHandleVisibility() {
         val v = controlsVisible
         val r = v && resizeMode
@@ -258,6 +298,11 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                 grips = if (showGrips) listOf(result.mainPoint to mainGripPoint, result.secondaryPoint to secGripPoint) else emptyList(),
             ),
         )
+
+        if (magnifierTarget != 0) {
+            val f = if (magnifierTarget == 1) result.mainPoint else result.secondaryPoint
+            magnifier.update(f.x, f.y, screenW)
+        }
 
         mainHandle.moveCenterTo(result.mainPoint.x, result.mainPoint.y)
         secondaryHandle.moveCenterTo(result.secondaryPoint.x, result.secondaryPoint.y)
@@ -318,6 +363,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         screenW = s.x
         screenH = s.y
         boundary.onScreenSizeChanged(s.x, s.y)
+        magnifier.onScreenSizeChanged(s.x, s.y)
         refresh()
     }
 
@@ -331,7 +377,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
     // ---------------------------------------------------------------- notifica / ciclo di vita
 
-    private fun startInForeground() {
+    private fun startInForeground(withProjection: Boolean) {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW)
@@ -350,10 +396,13 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, getString(R.string.notif_stop), stop).build())
             .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIF_ID, notification)
+        val projType = if (withProjection) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or projType)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                startForeground(NOTIF_ID, notification, projType)
+            else -> startForeground(NOTIF_ID, notification)
         }
     }
 
@@ -369,6 +418,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             secondaryGrip.detach()
             edgeHandles.values.forEach { it.detach() }
             cornerHandles.values.forEach { it.detach() }
+            magnifier.release()
             runCatching { wm.removeViewImmediate(canvasView) }
         }
         started = false
@@ -385,8 +435,14 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         var isRunning = false
             private set
 
-        fun start(context: Context) {
-            context.startForegroundService(Intent(context, OverlayService::class.java))
+        const val EXTRA_PROJ_CODE = "proj_code"
+        const val EXTRA_PROJ_DATA = "proj_data"
+
+        /** Avvia l'overlay; con resultCode/data della registrazione schermo attiva anche la lente. */
+        fun start(context: Context, resultCode: Int = 0, data: Intent? = null) {
+            val i = Intent(context, OverlayService::class.java)
+            if (data != null) i.putExtra(EXTRA_PROJ_CODE, resultCode).putExtra(EXTRA_PROJ_DATA, data)
+            context.startForegroundService(i)
         }
 
         fun stop(context: Context) {

@@ -117,6 +117,16 @@ class SettingsManager(context: Context) {
         get() = prefs.getFloat(K_POCKET_INSET, 14f)
         set(v) = prefs.edit().putFloat(K_POCKET_INSET, v.coerceIn(0f, 80f)).apply()
 
+    /** Lente di ingrandimento durante il trascinamento dei target. */
+    var magnifier: Boolean
+        get() = prefs.getBoolean(K_MAGNIFIER, true)
+        set(v) = prefs.edit().putBoolean(K_MAGNIFIER, v).apply()
+
+    /** Ingrandimento della lente (es. 3 = 3×). */
+    var magnifierZoom: Float
+        get() = prefs.getFloat(K_MAGNIFIER_ZOOM, 3f)
+        set(v) = prefs.edit().putFloat(K_MAGNIFIER_ZOOM, v.coerceIn(1.5f, 8f)).apply()
+
     /** Riporta area e target ai valori predefiniti (l'overlay attivo si riposiziona). */
     fun resetLayout() {
         prefs.edit()
@@ -163,6 +173,8 @@ class SettingsManager(context: Context) {
         const val K_SNAP = "corner_snap"
         const val K_GRIPS = "offset_grips"
         const val K_POCKET_INSET = "pocket_inset"
+        const val K_MAGNIFIER = "magnifier"
+        const val K_MAGNIFIER_ZOOM = "magnifier_zoom"
         const val K_RESET = "reset_token"
 
         /** Chiavi che il servizio aggiorna da solo durante il trascinamento (da ignorare nel listener). */

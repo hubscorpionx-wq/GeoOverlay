@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -33,6 +34,10 @@ import java.util.Locale
  * l'overlay attivo si aggiorna in tempo reale tramite il listener delle preferenze.
  */
 class MainActivity : Activity() {
+
+    private companion object {
+        const val REQ_PROJECTION = 42
+    }
 
     private lateinit var settings: SettingsManager
     private lateinit var status: TextView
@@ -69,6 +74,19 @@ class MainActivity : Activity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_PROJECTION) return
+        if (resultCode == RESULT_OK && data != null) {
+            OverlayService.start(this, resultCode, data)
+        } else {
+            Toast.makeText(this, "Lente disattivata: permesso non concesso", Toast.LENGTH_SHORT).show()
+            OverlayService.start(this)
+        }
+        startButton.postDelayed({ updateStatus() }, 400)
+    }
+
     // ---------------------------------------------------------------- UI
 
     private fun buildUi(): View {
@@ -95,8 +113,18 @@ class MainActivity : Activity() {
 
         startButton = Button(this).apply {
             setOnClickListener {
-                if (OverlayService.isRunning) OverlayService.stop(this@MainActivity)
-                else if (Settings.canDrawOverlays(this@MainActivity)) OverlayService.start(this@MainActivity)
+                if (OverlayService.isRunning) {
+                    OverlayService.stop(this@MainActivity)
+                } else if (Settings.canDrawOverlays(this@MainActivity)) {
+                    if (settings.magnifier) {
+                        // La lente ha bisogno del permesso di registrazione schermo.
+                        val mpm = getSystemService(MediaProjectionManager::class.java)
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_PROJECTION)
+                    } else {
+                        OverlayService.start(this@MainActivity)
+                    }
+                }
                 postDelayed({ updateStatus() }, 300)
             }
         }
@@ -127,6 +155,11 @@ class MainActivity : Activity() {
             { "$it%" }) { settings.dragSensitivity = it / 100f })
         col.addView(check("Maniglie sfalsate: trascina i target da un anello a lato, così il dito non li copre",
             settings.offsetGrips) { settings.offsetGrips = it })
+        col.addView(check("Lente di ingrandimento mentre trascini un target", settings.magnifier) { settings.magnifier = it })
+        col.addView(slider("Ingrandimento lente", 15, 80, (settings.magnifierZoom * 10).toInt(),
+            { String.format(Locale.US, "%.1f×", it / 10f) }) { settings.magnifierZoom = it / 10f })
+        col.addView(note("La lente usa il permesso di registrazione schermo: all'avvio scegli \"Schermo intero\". " +
+            "Le immagini servono solo a disegnare la lente e non vengono salvate né inviate."))
         col.addView(note("Sotto il 100% il target si muove meno del dito, per posizionamenti fini. " +
             "Le frecce ◀ ▶ della barra spostano il target sul perimetro di 1 px per tocco."))
 

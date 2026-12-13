@@ -1,0 +1,228 @@
+package com.geooverlay.app.overlay
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.RectF
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.WindowManager
+
+/**
+ * Lente di ingrandimento: mentre si trascina un target mostra, in un angolo dello schermo,
+ * la zona attorno al target ingrandita, con un mirino al centro.
+ *
+ * Usa MediaProjection (registrazione schermo, con il consenso dell'utente). Le immagini
+ * restano in memoria solo per il disegno: nulla viene salvato o inviato.
+ * La cattura viene elaborata solo mentre la lente è visibile.
+ */
+@SuppressLint("ViewConstructor")
+class Magnifier(
+    private val context: Context,
+    private val wm: WindowManager,
+    private val density: Float,
+) {
+    private val sizePx = (150 * density).toInt()
+    private val view = LensView()
+    private val params = OverlayWindows.floatingParams(sizePx, sizePx)
+    private val handler = Handler(Looper.getMainLooper())
+
+    private var projection: MediaProjection? = null
+    private var display: VirtualDisplay? = null
+    private var reader: ImageReader? = null
+    private var frame: Bitmap? = null
+
+    @Volatile private var active = false
+    private var attached = false
+    private var focusX = 0f
+    private var focusY = 0f
+    private var accent = Color.WHITE
+
+    /** Fattore di ingrandimento. */
+    var zoom = 3f
+
+    val isCapturing get() = projection != null
+
+    private fun dp(v: Float) = v * density
+
+    // ---------------------------------------------------------------- cattura
+
+    fun startCapture(resultCode: Int, data: Intent, screenW: Int, screenH: Int) {
+        val mpm = context.getSystemService(MediaProjectionManager::class.java)
+        val p = runCatching { mpm.getMediaProjection(resultCode, data) }.getOrNull() ?: return
+        projection = p
+        p.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() {
+                handler.post { release() }
+            }
+        }, handler)
+        createDisplay(screenW, screenH)
+    }
+
+    private fun createDisplay(w: Int, h: Int) {
+        val p = projection ?: return
+        val old = reader
+        val r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+        r.setOnImageAvailableListener({ onImage(it) }, handler)
+        reader = r
+        val dpi = context.resources.displayMetrics.densityDpi
+        val d = display
+        if (d == null) {
+            display = runCatching {
+                p.createVirtualDisplay(
+                    "GeoOverlayLente", w, h, dpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.surface, null, handler,
+                )
+            }.getOrNull()
+        } else {
+            d.resize(w, h, dpi)
+            d.surface = r.surface
+        }
+        old?.close()
+    }
+
+    /** Rotazione: la cattura segue le nuove dimensioni dello schermo. */
+    fun onScreenSizeChanged(w: Int, h: Int) {
+        if (projection != null) createDisplay(w, h)
+    }
+
+    private fun onImage(r: ImageReader) {
+        val img = runCatching { r.acquireLatestImage() }.getOrNull() ?: return
+        try {
+            if (!active) return
+            val plane = img.planes[0]
+            val pixelStride = plane.pixelStride
+            val rowStride = plane.rowStride
+            val buffer = plane.buffer
+            buffer.rewind()
+            val bw = rowStride / pixelStride
+            val rows = minOf(img.height, buffer.remaining() / rowStride)
+            if (bw <= 0 || rows <= 0) return
+            var bmp = frame
+            if (bmp == null || bmp.width != bw || bmp.height != rows) {
+                bmp = Bitmap.createBitmap(bw, rows, Bitmap.Config.ARGB_8888)
+                frame = bmp
+            }
+            runCatching { bmp.copyPixelsFromBuffer(buffer) }
+            view.invalidate()
+        } finally {
+            img.close()
+        }
+    }
+
+    // ---------------------------------------------------------------- finestra
+
+    fun show(accentColor: Int) {
+        if (projection == null) return
+        accent = accentColor
+        active = true
+        if (!attached) {
+            runCatching { wm.addView(view, params) }.onSuccess { attached = true }
+        }
+    }
+
+    fun hide() {
+        active = false
+        if (attached) {
+            runCatching { wm.removeViewImmediate(view) }
+            attached = false
+        }
+    }
+
+    /** Aggiorna il punto ingrandito e mette la lente dal lato opposto dello schermo. */
+    fun update(fx: Double, fy: Double, screenW: Int) {
+        focusX = fx.toFloat()
+        focusY = fy.toFloat()
+        val margin = (12 * density).toInt()
+        val x = if (fx < screenW / 2.0) screenW - sizePx - margin else margin
+        val y = (36 * density).toInt()
+        if (params.x != x || params.y != y) {
+            params.x = x
+            params.y = y
+            if (attached) runCatching { wm.updateViewLayout(view, params) }
+        }
+        if (attached) view.invalidate()
+    }
+
+    fun release() {
+        hide()
+        display?.release()
+        display = null
+        reader?.close()
+        reader = null
+        val p = projection
+        projection = null
+        runCatching { p?.stop() }
+        frame = null
+    }
+
+    // ---------------------------------------------------------------- disegno
+
+    private inner class LensView : View(context) {
+        private val clip = Path()
+        private val bitmapPaint = Paint() // senza filtro: pixel nitidi per un centraggio preciso
+        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val src = Rect()
+        private val dst = RectF()
+
+        override fun onDraw(canvas: Canvas) {
+            val s = width.toFloat()
+            val c = s / 2f
+            val r = c - dp(2f)
+
+            clip.reset()
+            clip.addCircle(c, c, r, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(clip)
+            canvas.drawColor(Color.BLACK)
+            frame?.let { bmp ->
+                val half = s / zoom / 2f
+                src.set(
+                    (focusX - half).toInt(), (focusY - half).toInt(),
+                    (focusX + half).toInt(), (focusY + half).toInt(),
+                )
+                dst.set(0f, 0f, s, s)
+                canvas.drawBitmap(bmp, src, dst, bitmapPaint)
+            }
+            canvas.restore()
+
+            // Mirino al centro: indica il punto esatto del target.
+            val arm = r * 0.45f
+            val gap = dp(4f)
+            for ((w, col) in listOf(dp(3f) to Color.BLACK, dp(1.4f) to accent)) {
+                stroke.color = col
+                stroke.strokeWidth = w
+                canvas.drawLine(c - arm, c, c - gap, c, stroke)
+                canvas.drawLine(c + gap, c, c + arm, c, stroke)
+                canvas.drawLine(c, c - arm, c, c - gap, stroke)
+                canvas.drawLine(c, c + gap, c, c + arm, stroke)
+            }
+
+            // Bordo della lente.
+            stroke.color = Color.BLACK
+            stroke.strokeWidth = dp(4f)
+            canvas.drawCircle(c, c, r, stroke)
+            stroke.color = accent
+            stroke.strokeWidth = dp(2f)
+            canvas.drawCircle(c, c, r, stroke)
+        }
+    }
+
+    init {
+        // Non intercetta il tocco: il trascinamento continua sotto la lente.
+        params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+    }
+}
