@@ -87,6 +87,11 @@ class SettingsManager(context: Context) {
         get() = prefs.getBoolean(K_SNAP, true)
         set(v) = prefs.edit().putBoolean(K_SNAP, v).apply()
 
+    /** Maniglie sfalsate: i target si trascinano da un punto a lato, così il dito non li copre. */
+    var offsetGrips: Boolean
+        get() = prefs.getBoolean(K_GRIPS, true)
+        set(v) = prefs.edit().putBoolean(K_GRIPS, v).apply()
+
     /** Riporta area e target ai valori predefiniti (l'overlay attivo si riposiziona). */
     fun resetLayout() {
         prefs.edit()
@@ -124,6 +129,7 @@ class SettingsManager(context: Context) {
         const val K_SHOW_HITS = "show_hits"
         const val K_SHOW_COORDS = "show_coords"
         const val K_SNAP = "corner_snap"
+        const val K_GRIPS = "offset_grips"
         const val K_RESET = "reset_token"
 
         /** Chiavi che il servizio aggiorna da solo durante il trascinamento (da ignorare nel listener). */

@@ -17,6 +17,8 @@ import android.provider.Settings
 import android.view.WindowManager
 import com.geooverlay.app.R
 import com.geooverlay.app.geometry.GeometryEngine
+import com.geooverlay.app.geometry.Side
+import com.geooverlay.app.geometry.Vec2
 import com.geooverlay.app.ui.MainActivity
 
 /**
@@ -45,6 +47,11 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     private lateinit var secondaryHandle: HandleWindow
     private lateinit var moveHandle: HandleWindow
     private val cornerHandles = LinkedHashMap<Corner, HandleWindow>()
+    private val edgeHandles = LinkedHashMap<Edge, HandleWindow>()
+    private lateinit var mainGrip: HandleWindow
+    private lateinit var secondaryGrip: HandleWindow
+    private var screenW = 0
+    private var screenH = 0
 
     private var controlsVisible = true
     private var density = 1f
@@ -77,6 +84,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         density = resources.displayMetrics.density
         settings = SettingsManager(this)
         val screen = screenSize()
+        screenW = screen.x
+        screenH = screen.y
         boundary = BoundaryController(settings, screen.x, screen.y, minSizePx = 80.0 * density)
         targets = TargetController(settings, boundary, cornerSnapPx = 6.0 * density)
         renderer = DrawingRenderer(density)
@@ -95,12 +104,43 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             }).also { it.attach() }
         }
 
+        for (e in Edge.values()) {
+            edgeHandles[e] = HandleWindow(this, wm, (40 * density).toInt(), object : HandleWindow.Listener {
+                override fun onDragStart() {
+                    // Un lato alla volta: le proporzioni bloccate non avrebbero senso, quindi diventano libere.
+                    if (settings.aspectRatio > 0f) settings.aspectRatio = 0f
+                    boundary.beginDrag()
+                }
+                override fun onDrag(totalDx: Double, totalDy: Double) {
+                    boundary.resizeFromEdge(e, totalDx, totalDy); refresh()
+                }
+                override fun onDragEnd() = boundary.save()
+            }).also { it.attach() }
+        }
+
         moveHandle = HandleWindow(this, wm, (48 * density).toInt(), object : HandleWindow.Listener {
             override fun onDragStart() = boundary.beginDrag()
             override fun onDrag(totalDx: Double, totalDy: Double) {
                 boundary.moveBy(totalDx, totalDy); refresh()
             }
             override fun onDragEnd() = boundary.save()
+        }).also { it.attach() }
+
+        // Maniglie sfalsate: si trascina da qui e il dito non copre il target.
+        secondaryGrip = HandleWindow(this, wm, (52 * density).toInt(), object : HandleWindow.Listener {
+            override fun onDragStart() = targets.beginSecondaryDrag()
+            override fun onDrag(totalDx: Double, totalDy: Double) {
+                targets.dragSecondary(totalDx, totalDy); refresh()
+            }
+            override fun onDragEnd() = targets.save()
+        }).also { it.attach() }
+
+        mainGrip = HandleWindow(this, wm, (56 * density).toInt(), object : HandleWindow.Listener {
+            override fun onDragStart() = targets.beginMainDrag()
+            override fun onDrag(totalDx: Double, totalDy: Double) {
+                targets.dragMain(totalDx, totalDy); refresh()
+            }
+            override fun onDragEnd() = targets.save()
         }).also { it.attach() }
 
         // Il secondario viene aggiunto prima del principale: se si sovrappongono, il principale ha la precedenza.
@@ -134,17 +174,26 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         }).also { it.attach() }
 
         settings.register(this)
+        applyHandleVisibility()
         refresh()
     }
 
     private fun setControlsVisible(visible: Boolean) {
         controlsVisible = visible
-        cornerHandles.values.forEach { it.setVisible(visible) }
-        moveHandle.setVisible(visible)
-        mainHandle.setVisible(visible)
-        secondaryHandle.setVisible(visible)
+        applyHandleVisibility()
         controlBar.setControlsVisible(visible)
         refresh()
+    }
+
+    private fun applyHandleVisibility() {
+        val v = controlsVisible
+        cornerHandles.values.forEach { it.setVisible(v) }
+        edgeHandles.values.forEach { it.setVisible(v) }
+        moveHandle.setVisible(v)
+        mainHandle.setVisible(v)
+        secondaryHandle.setVisible(v)
+        mainGrip.setVisible(v && settings.offsetGrips)
+        secondaryGrip.setVisible(v && settings.offsetGrips)
     }
 
     // ---------------------------------------------------------------- aggiornamento in tempo reale
@@ -155,8 +204,12 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         val main = targets.mainPoint()
         val result = GeometryEngine.compute(b, main, targets.perimeterT, settings.bounces)
 
-        val handleOffset = 20.0 * density
+        val handleOffset = 40.0 * density
         val movePoint = boundary.moveHandlePoint(handleOffset)
+        val gripDist = 72.0 * density
+        val mainGripPoint = mainGripPoint(result.mainPoint, gripDist)
+        val secGripPoint = secondaryGripPoint(result.secondaryPoint, result.secondarySides, gripDist)
+        val showGrips = controlsVisible && settings.offsetGrips
         canvasView.update(
             result,
             DrawingRenderer.Style(
@@ -168,16 +221,46 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                 showCoordinates = settings.showCoordinates,
                 controlsVisible = controlsVisible,
             ),
-            movePoint,
+            DrawingRenderer.Handles(
+                moveHandle = movePoint,
+                edges = Edge.values().map { boundary.edgePoint(it) },
+                grips = if (showGrips) listOf(result.mainPoint to mainGripPoint, result.secondaryPoint to secGripPoint) else emptyList(),
+            ),
         )
 
         mainHandle.moveCenterTo(result.mainPoint.x, result.mainPoint.y)
         secondaryHandle.moveCenterTo(result.secondaryPoint.x, result.secondaryPoint.y)
         moveHandle.moveCenterTo(movePoint.x, movePoint.y)
+        mainGrip.moveCenterTo(mainGripPoint.x, mainGripPoint.y)
+        secondaryGrip.moveCenterTo(secGripPoint.x, secGripPoint.y)
+        for ((e, h) in edgeHandles) {
+            val p = boundary.edgePoint(e)
+            h.moveCenterTo(p.x, p.y)
+        }
         for ((c, h) in cornerHandles) {
             val p = boundary.cornerPoint(c)
             h.moveCenterTo(p.x, p.y)
         }
+    }
+
+    /** Maniglia del target principale: sotto il target (sopra se manca spazio). */
+    private fun mainGripPoint(p: Vec2, d: Double): Vec2 =
+        if (p.y + d + 30.0 * density < screenH) Vec2(p.x, p.y + d) else Vec2(p.x, p.y - d)
+
+    /** Maniglia del target sul bordo: fuori dall'area, nella direzione del lato (dentro se manca spazio). */
+    private fun secondaryGripPoint(p: Vec2, sides: Set<Side>, d: Double): Vec2 {
+        var nx = 0.0
+        var ny = 0.0
+        if (Side.LEFT in sides) nx -= 1.0
+        if (Side.RIGHT in sides) nx += 1.0
+        if (Side.TOP in sides) ny -= 1.0
+        if (Side.BOTTOM in sides) ny += 1.0
+        if (nx == 0.0 && ny == 0.0) ny = 1.0
+        val n = Vec2(nx, ny).normalized()
+        val out = p + n * d
+        val margin = 24.0 * density
+        val fits = out.x >= margin && out.x <= screenW - margin && out.y >= margin && out.y <= screenH - margin
+        return if (fits) out else p - n * d
     }
 
     override fun onSharedPreferenceChanged(prefs: SharedPreferences?, key: String?) {
@@ -185,6 +268,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         if (key in SettingsManager.LAYOUT_KEYS) return // scritte dal servizio stesso durante il trascinamento
         when (key) {
             SettingsManager.K_ASPECT -> boundary.applyAspectRatio(save = true)
+            SettingsManager.K_GRIPS -> applyHandleVisibility()
             SettingsManager.K_RESET -> {
                 boundary.load()
                 boundary.save()
@@ -198,6 +282,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         super.onConfigurationChanged(newConfig)
         if (!started) return
         val s = screenSize()
+        screenW = s.x
+        screenH = s.y
         boundary.onScreenSizeChanged(s.x, s.y)
         refresh()
     }
@@ -250,6 +336,9 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             mainHandle.detach()
             secondaryHandle.detach()
             moveHandle.detach()
+            mainGrip.detach()
+            secondaryGrip.detach()
+            edgeHandles.values.forEach { it.detach() }
             cornerHandles.values.forEach { it.detach() }
             runCatching { wm.removeViewImmediate(canvasView) }
         }

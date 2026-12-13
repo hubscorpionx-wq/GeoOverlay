@@ -2,6 +2,7 @@ package com.geooverlay.app.overlay
 
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -31,6 +32,13 @@ class DrawingRenderer(private val density: Float) {
         val showBouncePoints: Boolean,
         val showCoordinates: Boolean,
         val controlsVisible: Boolean,
+    )
+
+    /** Elementi di controllo da disegnare (solo quando i controlli sono visibili). */
+    data class Handles(
+        val moveHandle: Vec2?,
+        val edges: List<Vec2>,
+        val grips: List<Pair<Vec2, Vec2>>,
     )
 
     private fun dp(v: Float) = v * density
@@ -77,9 +85,15 @@ class DrawingRenderer(private val density: Float) {
         color = Color.argb(230, 255, 255, 255)
     }
 
+    private val gripLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.argb(200, 255, 255, 255)
+        pathEffect = DashPathEffect(floatArrayOf(6f * density, 5f * density), 0f)
+    }
+
     private val path = Path()
 
-    fun draw(canvas: Canvas, r: GeometryResult, style: Style, moveHandle: Vec2?) {
+    fun draw(canvas: Canvas, r: GeometryResult, style: Style, handles: Handles) {
         drawArea(canvas, r, style)
 
         val lw = dp(style.lineWidthDp)
@@ -88,10 +102,15 @@ class DrawingRenderer(private val density: Float) {
         // Linea diretta tra i due target, sempre visibile (anche se i percorsi sono disattivati).
         if (!style.showReflection) r.direct?.let { drawSegment(canvas, it, blue, style.lineAlpha, lw) }
 
+        if (style.controlsVisible) handles.grips.forEach { (target, grip) -> drawGrip(canvas, target, grip) }
+
         drawTarget(canvas, r.secondaryPoint, dp(11f), Color.rgb(0, 229, 255), r.secondarySides.size >= 2)
         drawTarget(canvas, r.mainPoint, dp(15f), Color.rgb(255, 210, 60), false)
 
-        if (style.controlsVisible && moveHandle != null) drawMoveHandle(canvas, moveHandle)
+        if (style.controlsVisible) {
+            handles.moveHandle?.let { drawMoveHandle(canvas, it) }
+            handles.edges.forEachIndexed { i, p -> drawEdgeHandle(canvas, p, vertical = i % 2 == 1) }
+        }
         if (style.showCoordinates) drawCoordinates(canvas, r)
     }
 
@@ -147,6 +166,34 @@ class DrawingRenderer(private val density: Float) {
         handleStroke.strokeWidth = dp(1.2f)
         canvas.drawLine(x - dp(10f), y, x + dp(10f), y, handleStroke)
         canvas.drawLine(x, y - dp(5f), x, y + dp(5f), handleStroke)
+    }
+
+    /** Barretta al centro di un lato: trascinandola si sposta solo quel lato. */
+    private fun drawEdgeHandle(canvas: Canvas, p: Vec2, vertical: Boolean) {
+        val x = p.x.toFloat(); val y = p.y.toFloat()
+        val a = dp(14f); val b = dp(4.5f)
+        val hw = if (vertical) b else a
+        val hh = if (vertical) a else b
+        canvas.drawRoundRect(x - hw, y - hh, x + hw, y + hh, b, b, handlePaint)
+        handleStroke.strokeWidth = dp(1.5f)
+        canvas.drawRoundRect(x - hw, y - hh, x + hw, y + hh, b, b, handleStroke)
+    }
+
+    /** Maniglia sfalsata: anello collegato al target da una linea tratteggiata. */
+    private fun drawGrip(canvas: Canvas, target: Vec2, grip: Vec2) {
+        val tx = target.x.toFloat(); val ty = target.y.toFloat()
+        val gx = grip.x.toFloat(); val gy = grip.y.toFloat()
+        val rad = dp(13f)
+        gripLine.strokeWidth = dp(1.2f)
+        canvas.drawLine(tx, ty, gx, gy, gripLine)
+        canvas.drawCircle(gx, gy, rad, handlePaint)
+        handleStroke.strokeWidth = dp(1.5f)
+        canvas.drawCircle(gx, gy, rad, handleStroke)
+        // Croce: "trascina da qui"
+        handleStroke.strokeWidth = dp(1.2f)
+        val k = dp(6f)
+        canvas.drawLine(gx - k, gy, gx + k, gy, handleStroke)
+        canvas.drawLine(gx, gy - k, gx, gy + k, handleStroke)
     }
 
     // ---------------------------------------------------------------- linee

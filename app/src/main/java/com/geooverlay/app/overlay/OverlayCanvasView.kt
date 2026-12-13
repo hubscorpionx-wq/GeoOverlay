@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.view.View
 import com.geooverlay.app.geometry.GeometryResult
-import com.geooverlay.app.geometry.Vec2
 
 /**
  * Vista a schermo intero, completamente trasparente e NON toccabile:
@@ -16,13 +15,13 @@ class OverlayCanvasView(context: Context, private val renderer: DrawingRenderer)
 
     private var result: GeometryResult? = null
     private var style: DrawingRenderer.Style? = null
-    private var moveHandle: Vec2? = null
+    private var handles = DrawingRenderer.Handles(null, emptyList(), emptyList())
     private val loc = IntArray(2)
 
-    fun update(result: GeometryResult, style: DrawingRenderer.Style, moveHandle: Vec2?) {
+    fun update(result: GeometryResult, style: DrawingRenderer.Style, handles: DrawingRenderer.Handles) {
         this.result = result
         this.style = style
-        this.moveHandle = moveHandle
+        this.handles = handles
         postInvalidateOnAnimation()
     }
 
@@ -33,7 +32,7 @@ class OverlayCanvasView(context: Context, private val renderer: DrawingRenderer)
         getLocationOnScreen(loc)
         canvas.save()
         canvas.translate(-loc[0].toFloat(), -loc[1].toFloat())
-        renderer.draw(canvas, r, s, moveHandle)
+        renderer.draw(canvas, r, s, handles)
         canvas.restore()
     }
 }

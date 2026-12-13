@@ -20,6 +20,8 @@ L'APK viene compilato anche in automatico su GitHub: scheda Actions → ultima e
    - **Cerchio grande** (punto giallo): target principale, libero in tutta l'area.
    - **Cerchio piccolo** (punto azzurro): target secondario, scorre solo sul perimetro, angoli compresi.
    - **Angoli**: trascinali per ridimensionare l'area. Le proporzioni restano bloccate se ne hai scelta una.
+   - **Lati**: trascina la barretta al centro di un lato per spostare solo quel lato (le proporzioni diventano libere).
+   - **Maniglie sfalsate**: l'anello collegato a ogni target con una linea tratteggiata lo sposta senza coprirlo col dito.
    - **Maniglia sopra il bordo**: trascinala per spostare l'area.
    - **Barra**:
      - ✥ trascina la barra (un tocco mostra o nasconde i controlli)

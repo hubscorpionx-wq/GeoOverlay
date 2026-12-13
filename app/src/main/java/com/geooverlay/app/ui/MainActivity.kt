@@ -123,12 +123,15 @@ class MainActivity : Activity() {
         col.addView(header("Precisione"))
         col.addView(slider("Sensibilità trascinamento target", 10, 100, (settings.dragSensitivity * 100).toInt(),
             { "$it%" }) { settings.dragSensitivity = it / 100f })
+        col.addView(check("Maniglie sfalsate: trascina i target da un anello a lato, così il dito non li copre",
+            settings.offsetGrips) { settings.offsetGrips = it })
         col.addView(note("Sotto il 100% il target si muove meno del dito, per posizionamenti fini. " +
             "Le frecce ◀ ▶ della barra spostano il target sul perimetro di 1 px per tocco."))
 
         // --- Proporzioni
         col.addView(header("Proporzioni area"))
         col.addView(aspectSelector())
+        col.addView(note("Trascinando un singolo lato le proporzioni diventano libere."))
 
         col.addView(Button(this).apply {
             text = "Reimposta area e target"

@@ -7,6 +7,8 @@ import kotlin.math.min
 
 enum class Corner { TOP_LEFT, TOP_RIGHT, BOTTOM_RIGHT, BOTTOM_LEFT }
 
+enum class Edge { TOP, RIGHT, BOTTOM, LEFT }
+
 /**
  * Gestisce l'area rettangolare: posizione, dimensioni, proporzioni e limiti dello schermo.
  * Le operazioni di trascinamento lavorano su "delta totale dall'inizio del gesto"
@@ -122,6 +124,33 @@ class BoundaryController(
         val x2 = fixed.x + w * signX
         val y2 = fixed.y + h * signY
         bounds = Bounds(min(fixed.x, x2), min(fixed.y, y2), max(fixed.x, x2), max(fixed.y, y2))
+    }
+
+    /** Ridimensiona spostando un solo lato: gli altri tre restano fermi. */
+    fun resizeFromEdge(edge: Edge, totalDx: Double, totalDy: Double) {
+        val s = dragStart
+        var l = s.left
+        var t = s.top
+        var r = s.right
+        var b = s.bottom
+        when (edge) {
+            Edge.LEFT -> l = (s.left + totalDx).coerceIn(0.0, s.right - minSizePx)
+            Edge.RIGHT -> r = (s.right + totalDx).coerceIn(s.left + minSizePx, screenW.toDouble())
+            Edge.TOP -> t = (s.top + totalDy).coerceIn(0.0, s.bottom - minSizePx)
+            Edge.BOTTOM -> b = (s.bottom + totalDy).coerceIn(s.top + minSizePx, screenH.toDouble())
+        }
+        bounds = Bounds(l, t, r, b)
+    }
+
+    /** Centro di un lato: posizione della sua maniglia. */
+    fun edgePoint(edge: Edge): Vec2 {
+        val c = bounds.center
+        return when (edge) {
+            Edge.TOP -> Vec2(c.x, bounds.top)
+            Edge.RIGHT -> Vec2(bounds.right, c.y)
+            Edge.BOTTOM -> Vec2(c.x, bounds.bottom)
+            Edge.LEFT -> Vec2(bounds.left, c.y)
+        }
     }
 
     fun cornerPoint(corner: Corner): Vec2 = when (corner) {
