@@ -27,6 +27,26 @@ class SettingsManager(context: Context) {
         get() = prefs.getFloat(K_AREA_H, -1f)
         set(v) = prefs.edit().putFloat(K_AREA_H, v).apply()
 
+    /** Area salvata per l'orientamento indicato (null se mai salvata). */
+    fun areaFor(landscape: Boolean): FloatArray? {
+        val s = if (landscape) SUFFIX_LAND else SUFFIX_PORT
+        var l = prefs.getFloat(K_AREA_L + s, -1f)
+        var t = prefs.getFloat(K_AREA_T + s, -1f)
+        var w = prefs.getFloat(K_AREA_W + s, -1f)
+        var h = prefs.getFloat(K_AREA_H + s, -1f)
+        if (w <= 0f || h <= 0f) {
+            // Compatibilità con le versioni precedenti (un'unica area per entrambi gli orientamenti).
+            l = areaLeft; t = areaTop; w = areaWidth; h = areaHeight
+        }
+        return if (l < 0f || t < 0f || w <= 0f || h <= 0f) null else floatArrayOf(l, t, w, h)
+    }
+
+    fun saveAreaFor(landscape: Boolean, l: Float, t: Float, w: Float, h: Float) {
+        val s = if (landscape) SUFFIX_LAND else SUFFIX_PORT
+        prefs.edit().putFloat(K_AREA_L + s, l).putFloat(K_AREA_T + s, t)
+            .putFloat(K_AREA_W + s, w).putFloat(K_AREA_H + s, h).apply()
+    }
+
     fun saveArea(l: Float, t: Float, w: Float, h: Float) {
         prefs.edit().putFloat(K_AREA_L, l).putFloat(K_AREA_T, t)
             .putFloat(K_AREA_W, w).putFloat(K_AREA_H, h).apply()
@@ -102,6 +122,11 @@ class SettingsManager(context: Context) {
         prefs.edit()
             .putFloat(K_AREA_L, -1f).putFloat(K_AREA_T, -1f)
             .putFloat(K_AREA_W, -1f).putFloat(K_AREA_H, -1f)
+            .apply {
+                for (s in listOf(SUFFIX_LAND, SUFFIX_PORT)) {
+                    for (k in listOf(K_AREA_L, K_AREA_T, K_AREA_W, K_AREA_H)) remove(k + s)
+                }
+            }
             .putFloat(K_MAIN_U, 0.5f).putFloat(K_MAIN_V, 0.5f).putFloat(K_PERIM_T, 0.125f)
             .putLong(K_RESET, System.currentTimeMillis())
             .apply()
@@ -121,6 +146,8 @@ class SettingsManager(context: Context) {
         const val K_AREA_T = "area_t"
         const val K_AREA_W = "area_w"
         const val K_AREA_H = "area_h"
+        const val SUFFIX_LAND = "_land"
+        const val SUFFIX_PORT = "_port"
         const val K_MAIN_U = "main_u"
         const val K_MAIN_V = "main_v"
         const val K_PERIM_T = "perim_t"
@@ -139,6 +166,7 @@ class SettingsManager(context: Context) {
         const val K_RESET = "reset_token"
 
         /** Chiavi che il servizio aggiorna da solo durante il trascinamento (da ignorare nel listener). */
-        val LAYOUT_KEYS = setOf(K_AREA_L, K_AREA_T, K_AREA_W, K_AREA_H, K_MAIN_U, K_MAIN_V, K_PERIM_T)
+        val LAYOUT_KEYS = setOf(K_AREA_L, K_AREA_T, K_AREA_W, K_AREA_H, K_MAIN_U, K_MAIN_V, K_PERIM_T) +
+            listOf(SUFFIX_LAND, SUFFIX_PORT).flatMap { s -> listOf(K_AREA_L, K_AREA_T, K_AREA_W, K_AREA_H).map { it + s } }
     }
 }

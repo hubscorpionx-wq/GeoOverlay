@@ -29,26 +29,27 @@ class BoundaryController(
         load()
     }
 
+    /** Orizzontale e verticale hanno ognuno la propria area salvata. */
+    val landscape get() = screenW > screenH
+
+    /** Carica l'area salvata per l'orientamento attuale, così com'era (nessun adattamento automatico). */
     fun load() {
-        val l = settings.areaLeft
-        val t = settings.areaTop
-        val w = settings.areaWidth
-        val h = settings.areaHeight
-        bounds = if (l < 0 || t < 0 || w <= 0 || h <= 0) defaultBounds()
-        else Bounds(l.toDouble(), t.toDouble(), (l + w).toDouble(), (t + h).toDouble())
+        val a = settings.areaFor(landscape)
+        bounds = if (a == null) defaultBounds()
+        else Bounds(a[0].toDouble(), a[1].toDouble(), (a[0] + a[2]).toDouble(), (a[1] + a[3]).toDouble())
         bounds = clampToScreen(bounds)
-        applyAspectRatio(save = false)
     }
 
     fun save() {
-        settings.saveArea(bounds.left.toFloat(), bounds.top.toFloat(), bounds.width.toFloat(), bounds.height.toFloat())
+        settings.saveAreaFor(landscape, bounds.left.toFloat(), bounds.top.toFloat(), bounds.width.toFloat(), bounds.height.toFloat())
     }
 
+    /** Rotazione: carica l'area salvata per il nuovo orientamento, senza sovrascrivere quella vecchia. */
     fun onScreenSizeChanged(w: Int, h: Int) {
+        val wasLandscape = landscape
         screenW = w
         screenH = h
-        bounds = clampToScreen(bounds)
-        applyAspectRatio(save = true)
+        if (landscape != wasLandscape) load() else bounds = clampToScreen(bounds)
     }
 
     private fun defaultBounds(): Bounds {

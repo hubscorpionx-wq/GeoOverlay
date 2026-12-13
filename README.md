@@ -19,7 +19,7 @@ L'APK viene compilato anche in automatico su GitHub: scheda Actions → ultima e
 3. Comandi:
    - **Cerchio grande** (punto giallo): target principale, libero in tutta l'area.
    - **Cerchio piccolo** (punto azzurro): target secondario, scorre solo sul perimetro, angoli compresi.
-   - **Modalità resize** (⤢ nella barra): compaiono angoli, barrette sui lati e maniglia di spostamento. ✓ salva, ↺ annulla. Fuori da questa modalità l'area è bloccata.
+   - **Modalità resize** (⤢ nella barra): compaiono angoli, barrette sui lati e maniglia di spostamento. ✓ Salva, ↺ Annulla. Fuori da questa modalità l'area è bloccata. Verticale e orizzontale hanno ognuno la propria area salvata e ruotando il telefono non viene modificata.
    - **Angoli**: ridimensionano l'area. Le proporzioni restano bloccate se ne hai scelta una.
    - **Lati**: la barretta al centro di un lato sposta solo quel lato (le proporzioni diventano libere).
    - **Maniglie sfalsate**: l'anello collegato a ogni target con una linea tratteggiata lo sposta senza coprirlo col dito.
@@ -55,8 +55,8 @@ L'APK viene compilato anche in automatico su GitHub: scheda Actions → ultima e
 
 | Linea | Colore | Definizione |
 |---|---|---|
-| Diretta | blu, 1° tratto | segmento dal target principale al target secondario |
-| Riflessione | blu | prosegue dal secondario riflettendosi sulle pareti per N rimbalzi |
+| Diretta | azzurro | segmento dal target principale al target secondario |
+| Rimbalzi | arancione | prosegue dal secondario riflettendosi sulle pareti per N rimbalzi |
 | Buche | blu scuro | 6 linee dal target principale verso 6 punti (angoli e centro dei lati lunghi) rientrati verso l'interno e segnati da pallini |
 
 - Il riflesso è speculare: un impatto su un lato verticale inverte la componente x della direzione, uno su un lato orizzontale la componente y. Un impatto esattamente su un angolo le inverte entrambe.

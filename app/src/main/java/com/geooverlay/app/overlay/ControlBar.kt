@@ -61,7 +61,7 @@ class ControlBar(
     private val grip = button(context, "✥")
     private val toggle = button(context, "◉")
     private val resize = button(context, "⤢")
-    private val cancel = button(context, "↺")
+    private val cancel = button(context, "↺ Annulla")
     private val left = button(context, "◀")
     private val right = button(context, "▶")
     private val settings = button(context, "⚙")
@@ -74,6 +74,8 @@ class ControlBar(
     init {
         listOf(grip, toggle, resize, cancel, left, right, settings, close).forEach { root.addView(it) }
         cancel.visibility = View.GONE
+        cancel.textSize = 14f
+        cancel.setPadding(dp(8f), 0, dp(8f), 0)
         setupDrag()
         toggle.setOnClickListener { actions.onToggleControls() }
         resize.setOnClickListener { actions.onResizeToggle() }
@@ -123,7 +125,9 @@ class ControlBar(
     /** In modalità resize ⤢ diventa ✓ (salva) e compare ↺ (annulla). */
     fun setResizeMode(on: Boolean) {
         resizeMode = on
-        resize.text = if (on) "✓" else "⤢"
+        resize.text = if (on) "✓ Salva" else "⤢"
+        resize.textSize = if (on) 14f else 17f
+        resize.setPadding(if (on) dp(8f) else 0, 0, if (on) dp(8f) else 0, 0)
         resize.setTextColor(if (on) Color.rgb(120, 230, 140) else Color.WHITE)
         cancel.visibility = if (on && controlsVisible) View.VISIBLE else View.GONE
     }

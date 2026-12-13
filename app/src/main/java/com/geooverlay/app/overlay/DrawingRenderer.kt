@@ -45,7 +45,8 @@ class DrawingRenderer(private val density: Float) {
     private fun dp(v: Float) = v * density
 
     private val pocketBlue = Color.rgb(70, 120, 255)
-    private val blue = Color.rgb(56, 142, 255)
+    private val directCyan = Color.rgb(0, 210, 255)
+    private val bounceOrange = Color.rgb(255, 150, 40)
 
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -99,14 +100,14 @@ class DrawingRenderer(private val density: Float) {
 
         val lw = dp(style.lineWidthDp)
         if (style.showPocketLines) drawPocketLines(canvas, r, style.lineAlpha, lw)
-        if (style.showReflection) drawPath(canvas, r.reflection, blue, style.lineAlpha, lw, style.showBouncePoints)
+        if (style.showReflection) drawPath(canvas, r.reflection, bounceOrange, style.lineAlpha, lw, style.showBouncePoints)
         // Linea diretta tra i due target, sempre visibile (anche se i percorsi sono disattivati).
-        if (!style.showReflection) r.direct?.let { drawSegment(canvas, it, blue, style.lineAlpha, lw) }
+        if (!style.showReflection) r.direct?.let { drawSegment(canvas, it, directCyan, style.lineAlpha, lw) }
 
         if (style.controlsVisible) handles.grips.forEach { (target, grip) -> drawGrip(canvas, target, grip) }
 
         drawTarget(canvas, r.secondaryPoint, dp(11f), Color.rgb(0, 229, 255), r.secondarySides.size >= 2)
-        drawTarget(canvas, r.mainPoint, dp(15f), Color.rgb(255, 210, 60), false)
+        drawTarget(canvas, r.mainPoint, dp(15f), Color.rgb(255, 210, 60), false, scope = true)
 
         if (style.controlsVisible && style.resizeMode) {
             handles.moveHandle?.let { drawMoveHandle(canvas, it) }
@@ -223,7 +224,8 @@ class DrawingRenderer(private val density: Float) {
         tp.segments.forEach { seg ->
             // I segmenti successivi sfumano leggermente per distinguere l'ordine dei rimbalzi.
             val a = (alpha * (1f - 0.12f * seg.index)).toInt().coerceAtLeast(alpha / 3)
-            drawSegment(canvas, seg, color, a, width)
+            // Primo tratto (verso il target sul bordo) azzurro, i rimbalzi nel colore della traiettoria.
+            drawSegment(canvas, seg, if (seg.index == 0) directCyan else color, a, width)
         }
         if (!hitsVisible) return
         // Punti di rimbalzo (escluso l'ultimo impatto, che è il termine della traiettoria).
@@ -263,7 +265,7 @@ class DrawingRenderer(private val density: Float) {
 
     // ---------------------------------------------------------------- target
 
-    private fun drawTarget(canvas: Canvas, p: Vec2, radius: Float, dotColor: Int, atCorner: Boolean) {
+    private fun drawTarget(canvas: Canvas, p: Vec2, radius: Float, dotColor: Int, atCorner: Boolean, scope: Boolean = false) {
         val x = p.x.toFloat(); val y = p.y.toFloat()
 
         // Ombra morbida
@@ -298,6 +300,20 @@ class DrawingRenderer(private val density: Float) {
         canvas.drawLine(x + g, y, x + radius - dp(2f), y, strokePaint)
         canvas.drawLine(x, y - radius + dp(2f), x, y - g, strokePaint)
         canvas.drawLine(x, y + g, x, y + radius - dp(2f), strokePaint)
+
+        if (scope) {
+            // Croce a mirino: esce di poco oltre il cerchio.
+            val ext = radius + dp(7f)
+            for ((pw, col) in listOf(dp(2.6f) to Color.BLACK, dp(1.2f) to Color.WHITE)) {
+                strokePaint.color = col
+                strokePaint.alpha = if (col == Color.BLACK) 200 else 255
+                strokePaint.strokeWidth = pw
+                canvas.drawLine(x - ext, y, x - g, y, strokePaint)
+                canvas.drawLine(x + g, y, x + ext, y, strokePaint)
+                canvas.drawLine(x, y - ext, x, y - g, strokePaint)
+                canvas.drawLine(x, y + g, x, y + ext, strokePaint)
+            }
+        }
 
         // Punto centrale evidenziato
         val dot = dp(2.6f)

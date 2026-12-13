@@ -109,7 +109,7 @@ class MainActivity : Activity() {
         col.addView(check("Linee verso le 6 buche (4 angoli + 2 lati)", settings.showPocketLines) { settings.showPocketLines = it })
         col.addView(slider("Rientro dei punti finali dal bordo", 0, 80, settings.pocketInsetDp.toInt(),
             { "$it dp" }) { settings.pocketInsetDp = it.toFloat() })
-        col.addView(check("Riflessione (blu)", settings.showReflection) { settings.showReflection = it })
+        col.addView(check("Traiettoria di rimbalzo (azzurro, poi arancione)", settings.showReflection) { settings.showReflection = it })
         col.addView(check("Punti di rimbalzo", settings.showBouncePoints) { settings.showBouncePoints = it })
         col.addView(check("Aggancio agli angoli per il target sul perimetro", settings.cornerSnap) { settings.cornerSnap = it })
         col.addView(check("Mostra coordinate dei target", settings.showCoordinates) { settings.showCoordinates = it })
@@ -133,7 +133,8 @@ class MainActivity : Activity() {
         // --- Proporzioni
         col.addView(header("Proporzioni area"))
         col.addView(aspectSelector())
-        col.addView(note("Per spostare o ridimensionare l'area tocca ⤢ nella barra, poi ✓ per salvare o ↺ per annullare. " +
+        col.addView(note("Per spostare o ridimensionare l'area tocca ⤢ nella barra, poi ✓ Salva o ↺ Annulla. " +
+            "Verticale e orizzontale hanno ognuno la propria area salvata. " +
             "Trascinando un singolo lato le proporzioni diventano libere."))
 
         col.addView(Button(this).apply {

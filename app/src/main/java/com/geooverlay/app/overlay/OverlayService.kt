@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.view.WindowManager
+import android.widget.Toast
 import com.geooverlay.app.R
 import com.geooverlay.app.geometry.GeometryEngine
 import com.geooverlay.app.geometry.Side
@@ -198,7 +199,13 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         if (on) {
             resizeSnapshot = boundary.bounds
         } else {
-            if (save) boundary.save() else resizeSnapshot?.let { boundary.restore(it) }
+            if (save) {
+                boundary.save()
+                val o = if (boundary.landscape) "orizzontale" else "verticale"
+                Toast.makeText(this, "Area salvata ($o)", Toast.LENGTH_SHORT).show()
+            } else {
+                resizeSnapshot?.let { boundary.restore(it) }
+            }
             resizeSnapshot = null
         }
         resizeMode = on
@@ -305,6 +312,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (!started) return
+        // Ruotando durante il resize, le modifiche non salvate vengono annullate.
+        if (resizeMode) setResizeMode(false, save = false)
         val s = screenSize()
         screenW = s.x
         screenH = s.y
@@ -312,15 +321,12 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         refresh()
     }
 
+    /** Dimensioni reali dello schermo, aggiornate con la rotazione. */
     @Suppress("DEPRECATION")
     private fun screenSize(): Point {
-        val w = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val r = w.currentWindowMetrics.bounds
-            Point(r.width(), r.height())
-        } else {
-            Point().also { w.defaultDisplay.getRealSize(it) }
-        }
+        val dm = getSystemService(android.hardware.display.DisplayManager::class.java)
+        val display = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        return Point().also { display.getRealSize(it) }
     }
 
     // ---------------------------------------------------------------- notifica / ciclo di vita
