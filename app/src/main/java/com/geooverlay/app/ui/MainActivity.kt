@@ -186,7 +186,8 @@ class MainActivity : Activity() {
             "• Trascina il cerchio grande (giallo al centro) per il target principale.\n" +
                 "• Trascina il cerchio piccolo (azzurro al centro) lungo il bordo: resta sempre sul perimetro.\n" +
                 "• Tocca ⤢ nella barra per spostare e ridimensionare l'area, poi ✓ per salvare.\n" +
-                "• ◉ nella barra nasconde i controlli: restano solo le linee e il tocco passa tutto all'app sotto."
+                "• ◉ riduce o espande la barra (maniglie e target restano attivi).\n" +
+                "• ▣ adatta l'area al tavolo riconosciuto sullo schermo."
         ))
 
         return ScrollView(this).apply { addView(col) }

@@ -101,9 +101,15 @@ object BallDetector {
 
     /**
      * Cerca la biglia più vicina a (tapX, tapY) entro searchR, nella finestra di pixel [px] (w × h).
+     * Prova i candidati dal più vicino e restituisce il primo con un bordo circolare pulito
+     * (o il più vicino se nessuno lo è). I centri fuori da [minX, maxX] × [minY, maxY]
+     * (per esempio le buche oltre il bordo del tavolo) vengono ignorati.
      * Restituisce null se lì non c'è nulla di diverso dal panno.
      */
-    fun detect(px: IntArray, w: Int, h: Int, tapX: Double, tapY: Double, searchR: Double, felt: Felt): Ball? {
+    fun detect(
+        px: IntArray, w: Int, h: Int, tapX: Double, tapY: Double, searchR: Double, felt: Felt,
+        minX: Double = 0.0, minY: Double = 0.0, maxX: Double = w.toDouble(), maxY: Double = h.toDouble(),
+    ): Ball? {
         if (w < 3 || h < 3) return null
         val tmp = FloatArray(3)
         val mask = BooleanArray(w * h) { !isFelt(px[it], felt, tmp) }
@@ -111,23 +117,19 @@ object BallDetector {
 
         val r2 = searchR * searchR
         var peak = 0f
-        var any = false
         for (y in 0 until h) for (x in 0 until w) {
             val dx = x - tapX
             val dy = y - tapY
-            if (dx * dx + dy * dy > r2) continue
-            val i = y * w + x
-            if (mask[i]) any = true
-            if (dt[i] > peak) peak = dt[i]
+            if (dx * dx + dy * dy > r2 || x < minX || x > maxX || y < minY || y > maxY) continue
+            val v = dt[y * w + x]
+            if (v > peak) peak = v
         }
-        if (!any || peak < 2f) return null
+        if (peak < 2f) return null
 
-        // Massimo locale della distanza (≥ metà del picco) più vicino al punto indicato.
-        var bestD = Double.MAX_VALUE
-        var cx = -1
-        var cy = -1
-        var cv = 0f
+        // Massimi locali della distanza (≥ metà del picco): ognuno è il centro approssimato di una biglia.
+        val candidates = ArrayList<DoubleArray>()
         for (y in 1 until h - 1) for (x in 1 until w - 1) {
+            if (x < minX || x > maxX || y < minY || y > maxY) continue
             val dx = x - tapX
             val dy = y - tapY
             val d2 = dx * dx + dy * dy
@@ -139,11 +141,25 @@ object BallDetector {
                 if (dt[(y + oy) * w + (x + ox)] > v) { isMax = false; break@loop }
             }
             if (!isMax) continue
-            if (d2 < bestD) { bestD = d2; cx = x; cy = y; cv = v }
+            // Un solo candidato per biglia: scarta i massimi vicinissimi a uno già trovato.
+            var dup = false
+            for (c in candidates) if (hypot(c[0] - x, c[1] - y) < v) { dup = true; break }
+            if (!dup) candidates.add(doubleArrayOf(x.toDouble(), y.toDouble(), v.toDouble(), d2))
         }
-        if (cx < 0) return null
+        if (candidates.isEmpty()) return null
+        candidates.sortBy { it[3] }
 
-        // Raggi dal centro fino al bordo della biglia.
+        var first: Ball? = null
+        for (c in candidates.take(8)) {
+            val b = refine(mask, w, h, c[0].toInt(), c[1].toInt(), c[2].toFloat())
+            if (first == null) first = b
+            if (b.isReliable) return b
+        }
+        return first
+    }
+
+    /** Rifinisce il centro lanciando raggi fino al bordo e adattando un cerchio ai minimi quadrati. */
+    private fun refine(mask: BooleanArray, w: Int, h: Int, cx: Int, cy: Int, cv: Float): Ball {
         val ex = DoubleArray(RAYS)
         val ey = DoubleArray(RAYS)
         val len = DoubleArray(RAYS)

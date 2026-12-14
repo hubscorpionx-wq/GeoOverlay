@@ -83,6 +83,11 @@ class BoundaryController(
         bounds = b
     }
 
+    /** Imposta un'area calcolata (es. dal riconoscimento del tavolo), entro i limiti dello schermo. */
+    fun setBounds(b: Bounds) {
+        bounds = clampToScreen(b)
+    }
+
     fun beginDrag() {
         dragStart = bounds
     }

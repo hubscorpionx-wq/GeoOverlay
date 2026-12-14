@@ -24,6 +24,8 @@ import com.geooverlay.app.geometry.Side
 import com.geooverlay.app.geometry.Vec2
 import com.geooverlay.app.ui.MainActivity
 import com.geooverlay.app.vision.BallDetector
+import com.geooverlay.app.vision.TableDetector
+import com.geooverlay.app.geometry.Bounds
 import android.graphics.Bitmap
 import android.view.View
 import kotlin.math.max
@@ -67,6 +69,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     private var magnifierTarget = 0
     /** Target trascinato in questo momento (anche con la lente spenta): 0, 1 principale, 2 sul bordo. */
     private var dragTarget = 0
+    /** Barra di controllo espansa o ridotta (ridurla non nasconde maniglie né target). */
+    private var barExpanded = true
     private var resizeMode = false
     private var resizeSnapshot: com.geooverlay.app.geometry.Bounds? = null
     private var density = 1f
@@ -198,7 +202,11 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         }).also { it.attach() }
 
         controlBar = ControlBar(this, wm, density, object : ControlBar.Actions {
-            override fun onToggleControls() = setControlsVisible(!controlsVisible)
+            override fun onToggleControls() {
+                barExpanded = !barExpanded
+                controlBar.setControlsVisible(barExpanded)
+            }
+            override fun onAutoSize() = autoSizeArea()
             override fun onResizeToggle() = setResizeMode(!resizeMode, save = true)
             override fun onResizeCancel() = setResizeMode(false, save = false)
             override fun onStepSecondary(pixels: Double) {
@@ -250,7 +258,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
     private fun startMagnifier(which: Int) {
         dragTarget = which
-        if (!settings.magnifier || !magnifier.isCapturing) return
+        // La lente serve solo per il target centrale.
+        if (which != 1 || !settings.magnifier || !magnifier.isCapturing) return
         magnifierTarget = which
         magnifier.zoom = settings.magnifierZoom
         magnifier.show(if (which == 1) Color.rgb(255, 210, 60) else Color.rgb(0, 229, 255))
@@ -281,6 +290,39 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         }
     }
 
+    /** Adatta l'area al piano del tavolo riconosciuto sullo schermo. */
+    private fun autoSizeArea() {
+        if (!magnifier.isCapturing) {
+            Toast.makeText(this, "Per l'area automatica serve il permesso di registrazione schermo: riavvia l'overlay", Toast.LENGTH_LONG).show()
+            return
+        }
+        canvasView.visibility = View.INVISIBLE
+        magnifier.grab { bmp ->
+            canvasView.visibility = View.VISIBLE
+            val box = bmp?.let { frame ->
+                runCatching {
+                    val w = min(frame.width, screenW)
+                    val h = min(frame.height, screenH)
+                    val px = IntArray(w * h)
+                    frame.getPixels(px, 0, w, 0, 0, w, h)
+                    val c = boundary.bounds.center
+                    TableDetector.detect(px, w, h, c.x.toInt(), c.y.toInt())
+                }.getOrNull()
+            }
+            if (box == null) {
+                Toast.makeText(this, "Tavolo non riconosciuto: sistema l'area a mano con ⤢", Toast.LENGTH_LONG).show()
+            } else {
+                // Il tavolo riconosciuto ha già le sue proporzioni esatte.
+                if (settings.aspectRatio > 0f) settings.aspectRatio = 0f
+                boundary.setBounds(Bounds(box.left.toDouble(), box.top.toDouble(), box.right.toDouble(), box.bottom.toDouble()))
+                if (!resizeMode) boundary.save()
+                val msg = if (resizeMode) "Area adattata al tavolo: tocca ✓ Salva per tenerla" else "Area adattata al tavolo e salvata"
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
+            refresh()
+        }
+    }
+
     /** Cerca una biglia isolata vicino a p nell'immagine dello schermo; null se non ce n'è una affidabile. */
     private fun findBall(bmp: Bitmap, p: Vec2): Vec2? {
         val b = boundary.bounds
@@ -306,8 +348,9 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         val felt = BallDetector.estimateFelt(samples, n) ?: return null
 
         // Finestra di ricerca attorno al target.
-        val searchR = 34.0 * density
-        val half = (searchR * 2).toInt()
+        // Zona ampia: il target va sulla biglia più vicina, non serve portarlo proprio sopra.
+        val searchR = 90.0 * density
+        val half = (searchR + 30.0 * density).toInt()
         val x0 = max(0, p.x.toInt() - half)
         val y0 = max(0, p.y.toInt() - half)
         val x1 = min(bmp.width, p.x.toInt() + half + 1)
@@ -317,7 +360,10 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         if (w < 8 || h < 8) return null
         val px = IntArray(w * h)
         bmp.getPixels(px, 0, w, x0, y0, w, h)
-        val ball = BallDetector.detect(px, w, h, p.x - x0 - 0.5, p.y - y0 - 0.5, searchR, felt) ?: return null
+        val ball = BallDetector.detect(
+            px, w, h, p.x - x0 - 0.5, p.y - y0 - 0.5, searchR, felt,
+            b.left - x0, b.top - y0, b.right - x0, b.bottom - y0,
+        ) ?: return null
         if (!ball.isReliable) return null
         return Vec2(ball.x + x0 + 0.5, ball.y + y0 + 0.5)
     }
