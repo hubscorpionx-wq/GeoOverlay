@@ -1,11 +1,14 @@
 package com.geooverlay.app.vision
 
+import kotlin.math.max
+
 /**
  * Riconosce il piano di gioco del tavolo (il panno all'interno delle sponde) in un'immagine dello schermo.
  *
  * Partendo dal centro indicato, si allarga riga per riga e colonna per colonna finché almeno metà
  * dei pixel della fascia centrale ha la tinta del panno. Le sponde, il legno e le buche hanno tinte
  * o luminosità diverse, quindi il rettangolo si ferma sul bordo interno delle sponde.
+ * Righe o colonne interrotte da oggetti sottili (stecca, linee di mira) vengono saltate.
  */
 object TableDetector {
 
@@ -63,14 +66,28 @@ object TableDetector {
         }
 
         if (rowFraction(cy) < 0.5f || colFraction(cx) < 0.5f) return null
-        var top = cy
-        while (top > 0 && rowFraction(top - 1) >= 0.5f) top--
-        var bottom = cy
-        while (bottom < h - 1 && rowFraction(bottom + 1) >= 0.5f) bottom++
-        var left = cx
-        while (left > 0 && colFraction(left - 1) >= 0.5f) left--
-        var right = cx
-        while (right < w - 1 && colFraction(right + 1) >= 0.5f) right++
+        // Si allarga finché c'è panno, saltando ostacoli sottili (stecca, linee di mira) fino a "gap" righe/colonne.
+        fun expand(start: Int, step: Int, limit: Int, gap: Int, fraction: (Int) -> Float): Int {
+            var best = start
+            var misses = 0
+            var i = start + step
+            while (i in 0..limit) {
+                if (fraction(i) >= 0.5f) {
+                    best = i
+                    misses = 0
+                } else if (++misses > gap) {
+                    break
+                }
+                i += step
+            }
+            return best
+        }
+        val gapRows = max(6, h / 20)
+        val gapCols = max(6, w / 20)
+        val top = expand(cy, -1, h - 1, gapRows, ::rowFraction)
+        val bottom = expand(cy, 1, h - 1, gapRows, ::rowFraction)
+        val left = expand(cx, -1, w - 1, gapCols, ::colFraction)
+        val right = expand(cx, 1, w - 1, gapCols, ::colFraction)
 
         if (right - left < w / 5 || bottom - top < h / 5) return null
         // Un "tavolo" grande quanto tutto lo schermo vuol dire che non c'è un tavolo riconoscibile.

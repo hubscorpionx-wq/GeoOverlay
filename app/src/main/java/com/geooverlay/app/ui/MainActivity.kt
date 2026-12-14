@@ -135,7 +135,7 @@ class MainActivity : Activity() {
         col.addView(slider("Rimbalzi sulle pareti", 0, SettingsManager.MAX_BOUNCES, settings.bounces,
             { "$it" }) { settings.bounces = it })
         col.addView(check("Linee verso le 6 buche (4 angoli + 2 lati)", settings.showPocketLines) { settings.showPocketLines = it })
-        col.addView(slider("Rientro dei punti finali dal bordo", 0, 80, settings.pocketInsetDp.toInt(),
+        col.addView(slider("Pallini: 0 = imbocco delle buche (+ verso il centro, − dentro la buca)", -30, 80, settings.pocketInsetDp.toInt(),
             { "$it dp" }) { settings.pocketInsetDp = it.toFloat() })
         col.addView(check("Traiettoria di rimbalzo (azzurro, poi arancione)", settings.showReflection) { settings.showReflection = it })
         col.addView(check("Punti di rimbalzo", settings.showBouncePoints) { settings.showBouncePoints = it })

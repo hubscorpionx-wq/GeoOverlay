@@ -60,7 +60,7 @@ L'APK viene compilato anche in automatico su GitHub: scheda Actions → ultima e
 |---|---|---|
 | Diretta | azzurro | segmento dal target principale al target secondario |
 | Rimbalzi | arancione | prosegue dal secondario riflettendosi sulle pareti per N rimbalzi |
-| Buche | blu scuro | 6 linee dal target principale verso 6 punti (angoli e centro dei lati lunghi) rientrati verso l'interno e segnati da pallini |
+| Buche | blu scuro | 6 linee dal target principale verso l'imbocco delle 6 buche (angoli e centro dei lati lunghi), segnato da pallini; la posizione si regola nelle impostazioni |
 
 - Il riflesso è speculare: un impatto su un lato verticale inverte la componente x della direzione, uno su un lato orizzontale la componente y. Un impatto esattamente su un angolo le inverte entrambe.
 - Il target secondario è memorizzato come parametro t ∈ [0,1) lungo il perimetro, in senso orario a partire dall'angolo in alto a sinistra.

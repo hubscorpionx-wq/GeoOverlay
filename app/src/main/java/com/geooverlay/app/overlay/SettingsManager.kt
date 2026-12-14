@@ -112,10 +112,10 @@ class SettingsManager(context: Context) {
         get() = prefs.getBoolean(K_GRIPS, true)
         set(v) = prefs.edit().putBoolean(K_GRIPS, v).apply()
 
-    /** Rientro dei 6 punti finali delle linee dal bordo verso l'interno, in dp. */
+    /** Posizione dei 6 punti finali: 0 = imbocco delle buche sul bordo, positivo verso l'interno, negativo verso la buca (dp). */
     var pocketInsetDp: Float
-        get() = prefs.getFloat(K_POCKET_INSET, 14f)
-        set(v) = prefs.edit().putFloat(K_POCKET_INSET, v.coerceIn(0f, 80f)).apply()
+        get() = prefs.getFloat(K_POCKET_INSET, 0f)
+        set(v) = prefs.edit().putFloat(K_POCKET_INSET, v.coerceIn(-30f, 80f)).apply()
 
     /** Aggancio automatico del target centrale al centro della biglia più vicina. */
     var autoSnap: Boolean

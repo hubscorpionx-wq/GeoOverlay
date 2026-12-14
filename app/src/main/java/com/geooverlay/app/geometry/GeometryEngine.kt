@@ -168,8 +168,8 @@ object GeometryEngine {
      * (sopra e sotto se l'area è orizzontale, a sinistra e a destra se è verticale).
      */
     fun pockets(b: Bounds, insetPx: Double = 0.0): List<Vec2> {
-        // Rientro verso l'interno, limitato perché i punti non si incrocino.
-        val i = insetPx.coerceIn(0.0, max(0.0, min(b.width, b.height) / 2.0 - 1.0))
+        // Rientro: positivo verso l'interno, negativo verso l'esterno (dentro la buca); 0 = imbocco.
+        val i = insetPx.coerceIn(-200.0, max(0.0, min(b.width, b.height) / 2.0 - 1.0))
         val c = b.center
         val l = b.left + i
         val t = b.top + i
