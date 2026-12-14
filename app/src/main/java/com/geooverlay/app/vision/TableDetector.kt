@@ -6,12 +6,14 @@ import kotlin.math.max
 /**
  * Riconosce il piano di gioco del tavolo (il panno all'interno delle sponde) in un'immagine dello schermo.
  *
- * Partendo dal centro indicato, si allarga riga per riga e colonna per colonna finché almeno metà
- * dei pixel della fascia centrale ha la tinta del panno. Le sponde, il legno e le buche hanno tinte
- * o luminosità diverse, quindi il rettangolo si ferma sul bordo interno delle sponde.
- * Righe o colonne interrotte da oggetti sottili (stecca, linee di mira) vengono saltate.
- * Infine il bordo viene spostato sul "naso" delle sponde: il salto netto tra il riflesso chiaro
- * della sponda e la sua ombra scura sul panno.
+ * Metodo principale ("ombra della sponda"): dal centro verso l'esterno il panno si scurisce
+ * gradualmente fino all'ombra ai piedi della sponda, poi la luminosità risale di colpo sul naso
+ * della sponda. Il bordo è l'ultima riga scura prima del salto. Si raccolgono tutti i salti di
+ * questo tipo e si tiene il più esterno, fermandosi quando si esce dal tavolo (legno, rotaie scure,
+ * interfaccia del gioco). Stecca e linee di mira non vengono scambiate per sponde perché davanti
+ * a loro il panno non è in ombra.
+ *
+ * Riserva: se su un lato l'ombra non si trova, si usa il bordo del panno trovato per tinta.
  */
 object TableDetector {
 
@@ -19,12 +21,104 @@ object TableDetector {
 
     fun detect(px: IntArray, w: Int, h: Int, centerX: Int, centerY: Int): Box? {
         if (w < 40 || h < 40) return null
-        val cx = centerX.coerceIn(w / 8, w - w / 8 - 1)
-        val cy = centerY.coerceIn(h / 8, h - h / 8 - 1)
+        val outer = detectByHue(px, w, h, centerX, centerY)
+        val inner = detectByShadow(px, w, h, centerX, centerY)
+        val left = inner[0] ?: outer?.left ?: return null
+        val top = inner[1] ?: outer?.top ?: return null
+        val right = inner[2]?.plus(1) ?: outer?.right ?: return null
+        val bottom = inner[3]?.plus(1) ?: outer?.bottom ?: return null
+        if (right - left < w / 5 || bottom - top < h / 5) return outer
+        return Box(left, top, right, bottom)
+    }
 
-        // Tinta del panno dalla zona centrale.
-        val bandW = w / 8
-        val bandH = h / 8
+    // ---------------------------------------------------------------- metodo dell'ombra
+
+    /** Restituisce [left, top, right, bottom] (inclusivi); null sui lati dove l'ombra non si trova. */
+    private fun detectByShadow(px: IntArray, w: Int, h: Int, centerX: Int, centerY: Int): Array<Int?> {
+        val bandW = w / 6
+        val bandH = h / 6
+        val cx = centerX.coerceIn(bandW, w - bandW - 1)
+        val cy = centerY.coerceIn(bandH, h - bandH - 1)
+        val felt = feltAround(px, w, cx, cy, bandW, bandH) ?: return arrayOfNulls(4)
+        val tol = felt.tolerance + 6f
+        val tmp = FloatArray(3)
+        val buf = FloatArray(max(w, h))
+
+        // Luminosità mediana e quota di panno di una riga (o colonna) nella fascia centrale.
+        val rowV = HashMap<Int, Float>()
+        val colV = HashMap<Int, Float>()
+        val rowF = HashMap<Int, Float>()
+        val colF = HashMap<Int, Float>()
+        fun measure(isRow: Boolean, k: Int) {
+            var n = 0
+            var f = 0
+            if (isRow) {
+                var x = cx - bandW
+                while (x < cx + bandW) {
+                    BallDetector.hsv(px[k * w + x], tmp)
+                    buf[n++] = tmp[2]
+                    if (BallDetector.hueDistance(tmp[0], felt.hue) <= tol && tmp[1] >= 0.3f) f++
+                    x += 2
+                }
+            } else {
+                var y = cy - bandH
+                while (y < cy + bandH) {
+                    BallDetector.hsv(px[y * w + k], tmp)
+                    buf[n++] = tmp[2]
+                    if (BallDetector.hueDistance(tmp[0], felt.hue) <= tol && tmp[1] >= 0.3f) f++
+                    y += 2
+                }
+            }
+            buf.sort(0, n)
+            val med = buf[n / 2]
+            if (isRow) { rowV[k] = med; rowF[k] = f.toFloat() / n } else { colV[k] = med; colF[k] = f.toFloat() / n }
+        }
+        fun v(isRow: Boolean, k: Int): Float {
+            val map = if (isRow) rowV else colV
+            return map[k] ?: run { measure(isRow, k); map[k]!! }
+        }
+        fun feltFraction(isRow: Boolean, k: Int): Float {
+            val map = if (isRow) rowF else colF
+            return map[k] ?: run { measure(isRow, k); map[k]!! }
+        }
+
+        fun scan(isRow: Boolean, start: Int, step: Int, limit: Int): Int? {
+            val bed = v(isRow, start)
+            var best: Int? = null
+            var off = 0
+            var i = start
+            fun ok(k: Int) = k in 0..limit
+            while (ok(i + 2 * step)) {
+                val cur = v(isRow, i)
+                // Fuori dal tavolo: niente panno o tutto molto scuro per qualche riga di fila.
+                if (feltFraction(isRow, i) < 0.2f || cur < 0.2f) off++ else off = 0
+                if (off >= 6) break
+                if (v(isRow, i + 2 * step) - cur >= 0.15f && cur <= bed - 0.12f) {
+                    var sumBehind = 0f
+                    var nb = 0
+                    for (k in 4..10) if (ok(i - k * step)) { sumBehind += v(isRow, i - k * step); nb++ }
+                    var minAhead = Float.MAX_VALUE
+                    for (k in 2..5) if (ok(i + k * step)) minAhead = minOf(minAhead, v(isRow, i + k * step))
+                    val gradual = nb > 0 && sumBehind / nb <= bed - 0.08f
+                    if (gradual && minAhead != Float.MAX_VALUE && minAhead - cur >= 0.1f) {
+                        val j = i + step
+                        best = if (v(isRow, j) <= cur + 0.05f) j else i
+                    }
+                }
+                i += step
+            }
+            return best
+        }
+
+        return arrayOf(
+            scan(false, cx, -1, w - 1),
+            scan(true, cy, -1, h - 1),
+            scan(false, cx, 1, w - 1),
+            scan(true, cy, 1, h - 1),
+        )
+    }
+
+    private fun feltAround(px: IntArray, w: Int, cx: Int, cy: Int, bandW: Int, bandH: Int): BallDetector.Felt? {
         val samples = IntArray(((2 * bandW) / 4 + 1) * ((2 * bandH) / 4 + 1))
         var n = 0
         var y = cy - bandH
@@ -36,7 +130,21 @@ object TableDetector {
             }
             y += 4
         }
-        val felt = BallDetector.estimateFelt(samples, n) ?: return null
+        return BallDetector.estimateFelt(samples, n)
+    }
+
+    // ---------------------------------------------------------------- riserva: panno per tinta
+
+    /**
+     * Si allarga dal centro finché almeno metà della fascia centrale ha la tinta del panno,
+     * saltando ostacoli sottili (stecca, linee di mira).
+     */
+    private fun detectByHue(px: IntArray, w: Int, h: Int, centerX: Int, centerY: Int): Box? {
+        val bandW = w / 8
+        val bandH = h / 8
+        val cx = centerX.coerceIn(bandW, w - bandW - 1)
+        val cy = centerY.coerceIn(bandH, h - bandH - 1)
+        val felt = feltAround(px, w, cx, cy, bandW, bandH) ?: return null
         val tol = felt.tolerance + 6f
         val tmp = FloatArray(3)
         fun isFelt(c: Int): Boolean {
@@ -69,7 +177,6 @@ object TableDetector {
         }
 
         if (rowFraction(cy) < 0.5f || colFraction(cx) < 0.5f) return null
-        // Si allarga finché c'è panno, saltando ostacoli sottili (stecca, linee di mira) fino a "gap" righe/colonne.
         fun expand(start: Int, step: Int, limit: Int, gap: Int, fraction: (Int) -> Float): Int {
             var best = start
             var misses = 0
@@ -95,62 +202,9 @@ object TableDetector {
         if (right - left < w / 5 || bottom - top < h / 5) return null
         // Un "tavolo" grande quanto tutto lo schermo vuol dire che non c'è un tavolo riconoscibile.
         if (left == 0 && top == 0 && right == w - 1 && bottom == h - 1) return null
-
-        // Bordo interno delle sponde: il salto di luminosità più forte nella fascia della sponda.
-        val boxW = right - left + 1
-        val boxH = bottom - top + 1
-        val vTmp = FloatArray(3)
-        fun value(c: Int): Float {
-            BallDetector.hsv(c, vTmp)
-            return vTmp[2]
-        }
-        val rowBuf = FloatArray(boxW)
-        val colBuf = FloatArray(boxH)
-        fun rowValue(row: Int): Float {
-            var k = 0
-            var x = left + boxW / 4
-            while (x < right - boxW / 4) {
-                rowBuf[k++] = value(px[row * w + x])
-                x += 2
-            }
-            if (k == 0) return 0f
-            rowBuf.sort(0, k)
-            return rowBuf[k / 2]
-        }
-        fun colValue(col: Int): Float {
-            var k = 0
-            var yy = top + boxH / 4
-            while (yy < bottom - boxH / 4) {
-                colBuf[k++] = value(px[yy * w + col])
-                yy += 2
-            }
-            if (k == 0) return 0f
-            colBuf.sort(0, k)
-            return colBuf[k / 2]
-        }
-        fun nose(start: Int, step: Int, count: Int, f: (Int) -> Float): Int {
-            var best = 0f
-            var pos = start
-            var prev = f(start)
-            for (k in 1 until count) {
-                val c = start + step * k
-                val cur = f(c)
-                val d = abs(prev - cur)
-                if (d > best) {
-                    best = d
-                    pos = c
-                }
-                prev = cur
-            }
-            // Senza un salto netto (nessuna sponda visibile) il bordo resta dov'è.
-            return if (best >= 0.15f) pos else start
-        }
-        val bandRows = max(6, (boxH * 0.09).toInt())
-        val bandCols = max(6, (boxW * 0.09).toInt())
-        val innerTop = nose(top, 1, bandRows, ::rowValue)
-        val innerBottom = nose(bottom, -1, bandRows, ::rowValue)
-        val innerLeft = nose(left, 1, bandCols, ::colValue)
-        val innerRight = nose(right, -1, bandCols, ::colValue)
-        return Box(innerLeft, innerTop, innerRight + 1, innerBottom + 1)
+        return Box(left, top, right + 1, bottom + 1)
     }
+
+    @Suppress("unused")
+    private fun near(a: Int, b: Int, d: Int) = abs(a - b) <= d
 }
