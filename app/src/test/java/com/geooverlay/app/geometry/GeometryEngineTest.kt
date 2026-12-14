@@ -71,10 +71,10 @@ class GeometryEngineTest {
         val main = Vec2(80.0, 60.0)
         val r = GeometryEngine.compute(b, main, 0.1, 0)
         assertEquals(6, r.pocketLines.size)
-        val ends = r.pocketLines.map { it.end }.toSet()
-        assertTrue(ends.containsAll(b.corners))
-        assertTrue(Vec2(100.0, 0.0) in ends)
-        assertTrue(Vec2(100.0, 100.0) in ends)
+        val ends = r.pocketLines.map { it.end }
+        val k = GeometryEngine.CORNER_POCKET_FRACTION * 100.0
+        val expected = listOf(Vec2(k, k), Vec2(100.0, 0.0), Vec2(200.0 - k, k), Vec2(200.0 - k, 100.0 - k), Vec2(100.0, 100.0), Vec2(k, 100.0 - k))
+        for (e in expected) assertTrue("manca $e", ends.any { it.distanceTo(e) < 1e-6 })
         r.pocketLines.forEach { assertEquals(main, it.start) }
     }
 
@@ -87,8 +87,11 @@ class GeometryEngineTest {
     @Test
     fun pocketsAreInsetInsideTheArea() {
         val p = GeometryEngine.pockets(b, 10.0)
-        assertEquals(Vec2(10.0, 10.0), p[0])
+        val k = 10.0 + GeometryEngine.CORNER_POCKET_FRACTION * 100.0
+        assertEquals(k, p[0].x, 1e-9)
+        assertEquals(k, p[0].y, 1e-9)
         assertEquals(Vec2(100.0, 10.0), p[1])
-        assertEquals(Vec2(190.0, 90.0), p[3])
+        assertEquals(200.0 - k, p[3].x, 1e-9)
+        assertEquals(100.0 - k, p[3].y, 1e-9)
     }
 }

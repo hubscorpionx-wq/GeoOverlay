@@ -163,6 +163,9 @@ object GeometryEngine {
 
     // ---------------------------------------------------------------- buche
 
+    /** Le buche d'angolo hanno l'imbocco tagliato in diagonale: il punto va un po' più dentro (quota del lato corto). */
+    const val CORNER_POCKET_FRACTION = 0.038
+
     /**
      * Le 6 buche dell'area: i 4 angoli più il punto centrale dei due lati lunghi
      * (sopra e sotto se l'area è orizzontale, a sinistra e a destra se è verticale).
@@ -171,16 +174,16 @@ object GeometryEngine {
         // Rientro: positivo verso l'interno, negativo verso l'esterno (dentro la buca); 0 = imbocco.
         val i = insetPx.coerceIn(-200.0, max(0.0, min(b.width, b.height) / 2.0 - 1.0))
         val c = b.center
-        val l = b.left + i
-        val t = b.top + i
-        val r = b.right - i
-        val bt = b.bottom - i
+        val k = i + CORNER_POCKET_FRACTION * min(b.width, b.height)
         val middles = if (b.width >= b.height) {
-            listOf(Vec2(c.x, t), Vec2(c.x, bt))
+            listOf(Vec2(c.x, b.top + i), Vec2(c.x, b.bottom - i))
         } else {
-            listOf(Vec2(l, c.y), Vec2(r, c.y))
+            listOf(Vec2(b.left + i, c.y), Vec2(b.right - i, c.y))
         }
-        return listOf(Vec2(l, t), middles[0], Vec2(r, t), Vec2(r, bt), middles[1], Vec2(l, bt))
+        return listOf(
+            Vec2(b.left + k, b.top + k), middles[0], Vec2(b.right - k, b.top + k),
+            Vec2(b.right - k, b.bottom - k), middles[1], Vec2(b.left + k, b.bottom - k),
+        )
     }
 
     // ---------------------------------------------------------------- calcolo completo

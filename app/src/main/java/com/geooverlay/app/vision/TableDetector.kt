@@ -1,5 +1,6 @@
 package com.geooverlay.app.vision
 
+import kotlin.math.abs
 import kotlin.math.max
 
 /**
@@ -9,6 +10,8 @@ import kotlin.math.max
  * dei pixel della fascia centrale ha la tinta del panno. Le sponde, il legno e le buche hanno tinte
  * o luminosità diverse, quindi il rettangolo si ferma sul bordo interno delle sponde.
  * Righe o colonne interrotte da oggetti sottili (stecca, linee di mira) vengono saltate.
+ * Infine il bordo viene spostato sul "naso" delle sponde: il salto netto tra il riflesso chiaro
+ * della sponda e la sua ombra scura sul panno.
  */
 object TableDetector {
 
@@ -92,6 +95,62 @@ object TableDetector {
         if (right - left < w / 5 || bottom - top < h / 5) return null
         // Un "tavolo" grande quanto tutto lo schermo vuol dire che non c'è un tavolo riconoscibile.
         if (left == 0 && top == 0 && right == w - 1 && bottom == h - 1) return null
-        return Box(left, top, right + 1, bottom + 1)
+
+        // Bordo interno delle sponde: il salto di luminosità più forte nella fascia della sponda.
+        val boxW = right - left + 1
+        val boxH = bottom - top + 1
+        val vTmp = FloatArray(3)
+        fun value(c: Int): Float {
+            BallDetector.hsv(c, vTmp)
+            return vTmp[2]
+        }
+        val rowBuf = FloatArray(boxW)
+        val colBuf = FloatArray(boxH)
+        fun rowValue(row: Int): Float {
+            var k = 0
+            var x = left + boxW / 4
+            while (x < right - boxW / 4) {
+                rowBuf[k++] = value(px[row * w + x])
+                x += 2
+            }
+            if (k == 0) return 0f
+            rowBuf.sort(0, k)
+            return rowBuf[k / 2]
+        }
+        fun colValue(col: Int): Float {
+            var k = 0
+            var yy = top + boxH / 4
+            while (yy < bottom - boxH / 4) {
+                colBuf[k++] = value(px[yy * w + col])
+                yy += 2
+            }
+            if (k == 0) return 0f
+            colBuf.sort(0, k)
+            return colBuf[k / 2]
+        }
+        fun nose(start: Int, step: Int, count: Int, f: (Int) -> Float): Int {
+            var best = 0f
+            var pos = start
+            var prev = f(start)
+            for (k in 1 until count) {
+                val c = start + step * k
+                val cur = f(c)
+                val d = abs(prev - cur)
+                if (d > best) {
+                    best = d
+                    pos = c
+                }
+                prev = cur
+            }
+            // Senza un salto netto (nessuna sponda visibile) il bordo resta dov'è.
+            return if (best >= 0.15f) pos else start
+        }
+        val bandRows = max(6, (boxH * 0.09).toInt())
+        val bandCols = max(6, (boxW * 0.09).toInt())
+        val innerTop = nose(top, 1, bandRows, ::rowValue)
+        val innerBottom = nose(bottom, -1, bandRows, ::rowValue)
+        val innerLeft = nose(left, 1, bandCols, ::colValue)
+        val innerRight = nose(right, -1, bandCols, ::colValue)
+        return Box(innerLeft, innerTop, innerRight + 1, innerBottom + 1)
     }
 }
