@@ -53,6 +53,31 @@ class BallDetectorTest {
     }
 
     @Test
+    fun aimedBallNearCushionWithGhostRing() {
+        // Biglia contro l'ombra della sponda, attraversata dalla linea di mira, con il cerchio guida attaccato.
+        val w = 140
+        val h = 90
+        val px = IntArray(w * h) { feltColor }
+        for (y in 0 until 7) for (x in 0 until w) px[y * w + x] = 0xFF0A2832.toInt()
+        for (y in 0 until h) for (x in 0 until w) {
+            val d = hypot(x - 60.0, y - 20.0)
+            if (d <= 12.0) px[y * w + x] = if (d < 12.0 * 0.45) 0xFFFFFFFF.toInt() else 0xFFE0B020.toInt()
+        }
+        for (y in 19..21) for (x in 60..110) px[y * w + x] = 0xFFFFFFFF.toInt()
+        for (y in 0 until h) for (x in 0 until w) {
+            if (kotlin.math.abs(hypot(x - 84.0, y - 20.0) - 12.0) <= 1.0) px[y * w + x] = 0xFFFFFFFF.toInt()
+        }
+        val felt = BallDetector.estimateFelt(px, px.size)!!
+        for ((tx, ty) in listOf(66.0 to 26.0, 75.0 to 22.0, 84.0 to 20.0)) {
+            val b = BallDetector.detect(px, w, h, tx, ty, 30.0, felt, openRadius = 4)
+            assertNotNull(b)
+            assertTrue("non affidabile da ($tx, $ty): $b", b!!.isReliable)
+            assertEquals(60.0, b.x, 1.0)
+            assertEquals(20.0, b.y, 1.0)
+        }
+    }
+
+    @Test
     fun emptyFeltFindsNothing() {
         val px = IntArray(60 * 60) { feltColor }
         val felt = BallDetector.Felt(194f, 8f)

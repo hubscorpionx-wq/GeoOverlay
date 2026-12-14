@@ -11,11 +11,30 @@ android {
         applicationId 'com.geooverlay.app'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        // Numero di versione crescente a ogni compilazione su GitHub: Android lo installa come aggiornamento.
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
+        versionName('1.0.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0'))
+    }
+
+    // Chiave di firma fissa: le nuove versioni si installano sopra quella vecchia, senza perdere i dati.
+    // La crea il workflow di GitHub alla prima compilazione (keystore/geooverlay-release.p12).
+    // La password non è segreta: il repository è pubblico e la chiave serve solo a firmare questa app.
+    signingConfigs {
+        fixed {
+            storeFile rootProject.file('keystore/geooverlay-release.p12')
+            storePassword 'geooverlay-public'
+            keyAlias 'geooverlay'
+            keyPassword 'geooverlay-public'
+            storeType 'pkcs12'
+        }
     }
 
     buildTypes {
+        debug {
+            if (rootProject.file('keystore/geooverlay-release.p12').exists()) {
+                signingConfig signingConfigs.fixed
+            }
+        }
         release {
             minifyEnabled false
         }

@@ -30,6 +30,7 @@ import android.graphics.Bitmap
 import android.view.View
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Servizio in primo piano che possiede le finestre overlay e collega i componenti:
@@ -365,6 +366,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         val ball = BallDetector.detect(
             px, w, h, p.x - x0 - 0.5, p.y - y0 - 0.5, searchR, felt,
             b.left - x0, b.top - y0, b.right - x0, b.bottom - y0,
+            openRadius = max(2, (min(b.width, b.height) / 30.0 * 0.33).roundToInt()),
         ) ?: return null
         if (!ball.isReliable) return null
         return Vec2(ball.x + x0 + 0.5, ball.y + y0 + 0.5)
