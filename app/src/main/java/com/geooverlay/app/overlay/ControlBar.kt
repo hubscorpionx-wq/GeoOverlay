@@ -18,7 +18,7 @@ import kotlin.math.abs
 /**
  * Barra di controllo flottante e trascinabile:
  *  ✥ trascina la barra · ◉ mostra/nasconde i controlli · ⤢ modalità resize (✓ salva, ↺ annulla)
- *  ▣ area automatica sul tavolo · ◀ ▶ passo fine del target secondario
+ *  ▣ area automatica sul tavolo · ≡ menu rapido · ◀ ▶ passo fine del target secondario
  *  ⚙ impostazioni · ✕ chiude l'overlay
  */
 @SuppressLint("ClickableViewAccessibility")
@@ -33,6 +33,7 @@ class ControlBar(
         fun onResizeToggle()
         fun onResizeCancel()
         fun onAutoSize()
+        fun onQuickMenu()
         fun onStepSecondary(pixels: Double)
         fun onStepEnd()
         fun onOpenSettings()
@@ -64,17 +65,18 @@ class ControlBar(
     private val resize = button(context, "⤢")
     private val cancel = button(context, "↺ Annulla")
     private val autoSize = button(context, "▣")
+    private val menu = button(context, "≡")
     private val left = button(context, "◀")
     private val right = button(context, "▶")
     private val settings = button(context, "⚙")
     private val close = button(context, "✕")
-    private val hideable = listOf(resize, autoSize, left, right, settings, close)
+    private val hideable = listOf(resize, autoSize, menu, left, right, settings, close)
     private var attached = false
     private var resizeMode = false
     private var controlsVisible = true
 
     init {
-        listOf(grip, toggle, resize, cancel, autoSize, left, right, settings, close).forEach { root.addView(it) }
+        listOf(grip, toggle, resize, cancel, autoSize, menu, left, right, settings, close).forEach { root.addView(it) }
         cancel.visibility = View.GONE
         cancel.textSize = 14f
         cancel.setPadding(dp(8f), 0, dp(8f), 0)
@@ -83,6 +85,7 @@ class ControlBar(
         resize.setOnClickListener { actions.onResizeToggle() }
         cancel.setOnClickListener { actions.onResizeCancel() }
         autoSize.setOnClickListener { actions.onAutoSize() }
+        menu.setOnClickListener { actions.onQuickMenu() }
         settings.setOnClickListener { actions.onOpenSettings() }
         close.setOnClickListener { actions.onClose() }
         setupRepeat(left, -1.0)
@@ -124,6 +127,9 @@ class ControlBar(
         toggle.text = if (visible) "◉" else "○"
         toggle.alpha = if (visible) 1f else 0.7f
     }
+
+    /** Punto sotto la barra dove aprire il menu rapido. */
+    fun menuAnchor(): IntArray = intArrayOf(params.x, params.y + root.height + dp(6f))
 
     /** In modalità resize ⤢ diventa ✓ (salva) e compare ↺ (annulla). */
     fun setResizeMode(on: Boolean) {

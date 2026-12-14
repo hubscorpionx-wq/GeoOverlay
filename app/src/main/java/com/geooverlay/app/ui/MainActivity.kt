@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -15,14 +16,12 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import com.geooverlay.app.overlay.OverlayService
@@ -30,26 +29,48 @@ import com.geooverlay.app.overlay.SettingsManager
 import java.util.Locale
 
 /**
- * Schermata di avvio e impostazioni. Le modifiche vengono salvate subito e
- * l'overlay attivo si aggiorna in tempo reale tramite il listener delle preferenze.
+ * Schermata principale con tre schede: Home (avvio e scorciatoie), Impostazioni e Guida.
+ * Ogni modifica viene salvata subito e l'overlay attivo si aggiorna in tempo reale.
  */
 class MainActivity : Activity() {
 
     private companion object {
         const val REQ_PROJECTION = 42
+
+        val BG = Color.rgb(15, 17, 21)
+        val CARD = Color.rgb(26, 29, 36)
+        val CARD_STROKE = Color.rgb(38, 42, 52)
+        val ACCENT = Color.rgb(124, 92, 255)
+        val ACCENT_2 = Color.rgb(60, 200, 255)
+        val TEXT = Color.rgb(236, 238, 242)
+        val SUB = Color.rgb(154, 160, 170)
+        val GREEN = Color.rgb(70, 210, 130)
+        val RED = Color.rgb(255, 95, 95)
     }
 
     private lateinit var settings: SettingsManager
-    private lateinit var status: TextView
-    private lateinit var permButton: Button
-    private lateinit var startButton: Button
+    private lateinit var content: FrameLayout
+    private val tabViews = ArrayList<TextView>()
+    private var currentTab = 0
 
-    private val pad by lazy { (16 * resources.displayMetrics.density).toInt() }
+    private fun dp(v: Float) = (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = SettingsManager(this)
-        setContentView(buildUi())
+        window.statusBarColor = BG
+        window.navigationBarColor = CARD
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BG)
+        }
+        content = FrameLayout(this)
+        root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(bottomBar())
+        setContentView(root)
+        showTab(0)
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -59,19 +80,22 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        updateStatus()
+        if (currentTab == 0) showTab(0)
     }
 
-    private fun updateStatus() {
-        val canDraw = Settings.canDrawOverlays(this)
-        permButton.visibility = if (canDraw) View.GONE else View.VISIBLE
-        startButton.isEnabled = canDraw
-        startButton.text = if (OverlayService.isRunning) "Ferma overlay" else "Avvia overlay"
-        status.text = when {
-            !canDraw -> "Serve il permesso \"Mostra sopra altre app\"."
-            OverlayService.isRunning -> "Overlay attivo."
-            else -> "Pronto."
+    // ---------------------------------------------------------------- avvio overlay
+
+    private fun toggleOverlay() {
+        if (OverlayService.isRunning) {
+            OverlayService.stop(this)
+        } else if (Settings.canDrawOverlays(this)) {
+            // Aggancio alle biglie e area automatica hanno bisogno del permesso di registrazione schermo.
+            val mpm = getSystemService(MediaProjectionManager::class.java)
+            @Suppress("DEPRECATION")
+            startActivityForResult(mpm.createScreenCaptureIntent(), REQ_PROJECTION)
+            return
         }
+        content.postDelayed({ if (currentTab == 0) showTab(0) }, 350)
     }
 
     @Suppress("DEPRECATION")
@@ -84,193 +108,408 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Aggancio e area automatica disattivati: permesso non concesso", Toast.LENGTH_SHORT).show()
             OverlayService.start(this)
         }
-        startButton.postDelayed({ updateStatus() }, 400)
+        content.postDelayed({ if (currentTab == 0) showTab(0) }, 450)
     }
 
-    // ---------------------------------------------------------------- UI
+    // ---------------------------------------------------------------- schede
 
-    private fun buildUi(): View {
-        val col = LinearLayout(this).apply {
+    private fun bottomBar(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(CARD)
+            setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
+        }
+        val items = listOf("⌂" to "Home", "⚙" to "Impostazioni", "?" to "Guida")
+        items.forEachIndexed { i, (icon, name) ->
+            val tab = TextView(this).apply {
+                text = "$icon\n$name"
+                gravity = Gravity.CENTER
+                textSize = 12f
+                setPadding(0, dp(6f), 0, dp(6f))
+                setOnClickListener { showTab(i) }
+            }
+            tabViews.add(tab)
+            bar.addView(tab, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        return bar
+    }
+
+    private fun showTab(i: Int) {
+        currentTab = i
+        tabViews.forEachIndexed { k, t ->
+            val on = k == i
+            t.setTextColor(if (on) TEXT else SUB)
+            t.typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            t.background = if (on) rounded(Color.argb(40, 124, 92, 255), 14f) else null
+        }
+        val page = when (i) {
+            0 -> homePage()
+            1 -> settingsPage()
+            else -> guidePage()
+        }
+        content.removeAllViews()
+        content.addView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(page)
+        })
+    }
+
+    private fun page() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(18f), dp(22f), dp(18f), dp(24f))
+    }
+
+    // ---------------------------------------------------------------- Home
+
+    private fun homePage(): View {
+        val p = page()
+        p.addView(text("GeoOverlay", 28f, TEXT, bold = true))
+        p.addView(text("Linee guida e geometria sopra qualsiasi app", 14f, SUB).apply { setPadding(0, dp(2f), 0, dp(18f)) })
+
+        val canDraw = Settings.canDrawOverlays(this)
+        val running = OverlayService.isRunning
+
+        val status = card()
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (running) GREEN else if (canDraw) SUB else RED)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(12f), dp(12f)).apply { rightMargin = dp(12f) }
+        })
+        row.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad * 2)
-        }
-
-        col.addView(TextView(this).apply {
-            text = "GeoOverlay"
-            textSize = 24f
-            typeface = Typeface.DEFAULT_BOLD
+            addView(text(if (running) "Overlay attivo" else "Overlay spento", 17f, TEXT, bold = true))
+            addView(text(
+                when {
+                    !canDraw -> "Serve il permesso \"Mostra sopra altre app\""
+                    running -> "Usa la barra flottante per controllarlo"
+                    else -> "Pronto per partire"
+                }, 13f, SUB,
+            ))
         })
-        status = TextView(this).apply { setPadding(0, pad / 2, 0, pad / 2) }
-        col.addView(status)
+        status.addView(row)
+        p.addView(status)
 
-        permButton = Button(this).apply {
-            text = "Concedi permesso overlay"
-            setOnClickListener {
+        if (!canDraw) {
+            p.addView(primaryButton("Concedi permesso overlay", ACCENT_2) {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            }
-        }
-        col.addView(permButton)
-
-        startButton = Button(this).apply {
-            setOnClickListener {
-                if (OverlayService.isRunning) {
-                    OverlayService.stop(this@MainActivity)
-                } else if (Settings.canDrawOverlays(this@MainActivity)) {
-                    // Aggancio alle biglie e area automatica hanno bisogno del permesso di registrazione schermo.
-                    val mpm = getSystemService(MediaProjectionManager::class.java)
-                    @Suppress("DEPRECATION")
-                    startActivityForResult(mpm.createScreenCaptureIntent(), REQ_PROJECTION)
-                }
-                postDelayed({ updateStatus() }, 300)
-            }
-        }
-        col.addView(startButton)
-
-        // --- Geometria
-        col.addView(header("Geometria"))
-        col.addView(slider("Rimbalzi sulle pareti", 0, SettingsManager.MAX_BOUNCES, settings.bounces,
-            { "$it" }) { settings.bounces = it })
-        col.addView(check("Linee verso le 6 buche (4 angoli + 2 lati)", settings.showPocketLines) { settings.showPocketLines = it })
-        col.addView(slider("Pallini: 0 = imbocco delle buche (+ verso il centro, − dentro la buca)", -30, 80, settings.pocketInsetDp.toInt(),
-            { "$it dp" }) { settings.pocketInsetDp = it.toFloat() })
-        col.addView(check("Traiettoria di rimbalzo (azzurro, poi arancione)", settings.showReflection) { settings.showReflection = it })
-        col.addView(check("Punti di rimbalzo", settings.showBouncePoints) { settings.showBouncePoints = it })
-        col.addView(check("Aggancio agli angoli per il target sul perimetro", settings.cornerSnap) { settings.cornerSnap = it })
-        col.addView(check("Mostra coordinate dei target", settings.showCoordinates) { settings.showCoordinates = it })
-
-        // --- Aspetto
-        col.addView(header("Aspetto"))
-        col.addView(slider("Opacità linee", 30, 255, settings.lineAlpha,
-            { "${(it * 100 / 255)}%" }) { settings.lineAlpha = it })
-        col.addView(slider("Spessore linee", 1, 12, (settings.lineWidthDp * 2).toInt(),
-            { String.format(Locale.US, "%.1f dp", it / 2f) }) { settings.lineWidthDp = it / 2f })
-
-        // --- Precisione
-        col.addView(header("Precisione"))
-        col.addView(slider("Sensibilità trascinamento target", 10, 100, (settings.dragSensitivity * 100).toInt(),
-            { "$it%" }) { settings.dragSensitivity = it / 100f })
-        col.addView(check("Maniglie sfalsate: trascina i target da un anello a lato, così il dito non li copre",
-            settings.offsetGrips) { settings.offsetGrips = it })
-        col.addView(check("Aggancio automatico: tocca o rilascia il target centrale su una biglia e si centra da solo",
-            settings.autoSnap) { settings.autoSnap = it })
-        col.addView(note("Aggancio e area automatica (▣) usano il permesso di registrazione schermo: all'avvio scegli \"Schermo intero\". " +
-            "Le immagini restano in memoria solo per riconoscere biglie e tavolo: non vengono salvate né inviate. " +
-            "L'aggancio funziona sulle biglie isolate; con biglie attaccate tra loro il target resta dove lo metti."))
-        col.addView(note("Sotto il 100% il target si muove meno del dito, per posizionamenti fini. " +
-            "Le frecce ◀ ▶ della barra spostano il target sul perimetro di 1 px per tocco."))
-
-        // --- Proporzioni
-        col.addView(header("Proporzioni area"))
-        col.addView(aspectSelector())
-        col.addView(note("Per spostare o ridimensionare l'area tocca ⤢ nella barra, poi ✓ Salva o ↺ Annulla. " +
-            "Verticale e orizzontale hanno ognuno la propria area salvata. " +
-            "Trascinando un singolo lato le proporzioni diventano libere."))
-
-        col.addView(Button(this).apply {
-            text = "Reimposta area e target"
-            setOnClickListener {
-                settings.resetLayout()
-                Toast.makeText(this@MainActivity, "Posizioni reimpostate", Toast.LENGTH_SHORT).show()
-            }
-        })
-
-        col.addView(header("Uso"))
-        col.addView(note(
-            "• Trascina il cerchio grande (giallo al centro) per il target principale.\n" +
-                "• Trascina il cerchio piccolo (azzurro al centro) lungo il bordo: resta sempre sul perimetro.\n" +
-                "• Tocca ⤢ nella barra per spostare e ridimensionare l'area, poi ✓ per salvare.\n" +
-                "• ◉ riduce o espande la barra (maniglie e target restano attivi).\n" +
-                "• ▣ adatta l'area al tavolo riconosciuto sullo schermo."
-        ))
-
-        return ScrollView(this).apply { addView(col) }
-    }
-
-    private fun header(t: String) = TextView(this).apply {
-        text = t
-        textSize = 16f
-        typeface = Typeface.DEFAULT_BOLD
-        setPadding(0, pad, 0, pad / 3)
-    }
-
-    private fun note(t: String) = TextView(this).apply {
-        text = t
-        textSize = 13f
-        alpha = 0.75f
-        setPadding(0, pad / 4, 0, pad / 4)
-    }
-
-    private fun check(label: String, value: Boolean, onChange: (Boolean) -> Unit) = CheckBox(this).apply {
-        text = label
-        isChecked = value
-        setOnCheckedChangeListener { _, c -> onChange(c) }
-    }
-
-    private fun slider(
-        label: String, min: Int, max: Int, value: Int,
-        format: (Int) -> String, onChange: (Int) -> Unit,
-    ): View {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val title = TextView(this)
-        fun show(v: Int) { title.text = "$label: ${format(v)}" }
-        show(value.coerceIn(min, max))
-        val bar = SeekBar(this).apply {
-            this.max = max - min
-            progress = value.coerceIn(min, max) - min
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    show(p + min)
-                    if (fromUser) onChange(p + min)
-                }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         }
-        box.addView(title)
-        box.addView(bar)
-        return box
+        p.addView(primaryButton(if (running) "Ferma overlay" else "Avvia overlay", if (running) RED else ACCENT) {
+            toggleOverlay()
+        }.apply { alpha = if (canDraw) 1f else 0.4f; isEnabled = canDraw })
+        p.addView(text("All'avvio Android chiede di registrare lo schermo: scegli \"Schermo intero\". Serve per l'aggancio alle biglie e l'area automatica; le immagini non vengono salvate né inviate.", 12f, SUB).apply {
+            setPadding(dp(4f), dp(8f), dp(4f), dp(18f))
+        })
+
+        p.addView(sectionTitle("Scorciatoie"))
+        val quick = card()
+        quick.addView(switchRow("Target sponda e traiettoria", "Il cerchio azzurro sul bordo con i rimbalzi", settings.bankEnabled) { settings.bankEnabled = it })
+        quick.addView(divider())
+        quick.addView(switchRow("Linee verso le buche", "6 linee blu dal target centrale", settings.showPocketLines) { settings.showPocketLines = it })
+        quick.addView(divider())
+        quick.addView(switchRow("Aggancio alle biglie", "Il target centrale si centra sulla biglia più vicina", settings.autoSnap) { settings.autoSnap = it })
+        p.addView(quick)
+        return p
     }
 
-    private fun aspectSelector(): View {
-        val presets = listOf("Libera" to 0f, "2 : 1" to 2f, "16 : 9" to 16f / 9f, "4 : 3" to 4f / 3f, "1 : 1" to 1f)
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val group = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
-        val current = settings.aspectRatio
-        var matched = false
-        presets.forEachIndexed { i, (label, ratio) ->
-            val rb = RadioButton(this).apply { text = label; id = 1000 + i }
-            group.addView(rb)
-            if (kotlin.math.abs(ratio - current) < 0.001f) { rb.isChecked = true; matched = true }
-        }
-        group.setOnCheckedChangeListener { _, id ->
-            val idx = id - 1000
-            if (idx in presets.indices) settings.aspectRatio = presets[idx].second
-        }
-        box.addView(group)
+    // ---------------------------------------------------------------- Impostazioni
 
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    private fun settingsPage(): View {
+        val p = page()
+        p.addView(text("Impostazioni", 26f, TEXT, bold = true).apply { setPadding(0, 0, 0, dp(14f)) })
+
+        p.addView(sectionTitle("Sponda"))
+        val bank = card()
+        bank.addView(switchRow("Target sponda e traiettoria", "Mostra il target sul bordo e i rimbalzi", settings.bankEnabled) { settings.bankEnabled = it })
+        bank.addView(divider())
+        bank.addView(sliderRow("Sponde", 1, SettingsManager.MAX_BOUNCES + 1, settings.bounces + 1, { "$it" }) { settings.bounces = it - 1 })
+        bank.addView(divider())
+        bank.addView(switchRow("Punti di rimbalzo", "Pallino su ogni sponda colpita", settings.showBouncePoints) { settings.showBouncePoints = it })
+        bank.addView(divider())
+        bank.addView(switchRow("Aggancio agli angoli", "Il target sponda si ferma esatto sugli angoli", settings.cornerSnap) { settings.cornerSnap = it })
+        p.addView(bank)
+
+        p.addView(sectionTitle("Buche"))
+        val pockets = card()
+        pockets.addView(switchRow("Linee verso le buche", "6 linee dal target centrale all'imbocco delle buche", settings.showPocketLines) { settings.showPocketLines = it })
+        pockets.addView(divider())
+        pockets.addView(sliderRow("Posizione pallini", -30, 80, settings.pocketInsetDp.toInt(), {
+            when {
+                it == 0 -> "imbocco"
+                it > 0 -> "+$it dp verso il centro"
+                else -> "$it dp dentro la buca"
+            }
+        }) { settings.pocketInsetDp = it.toFloat() })
+        p.addView(pockets)
+
+        p.addView(sectionTitle("Target centrale"))
+        val main = card()
+        main.addView(switchRow("Aggancio alle biglie", "Tocca o rilascia il target vicino a una biglia", settings.autoSnap) { settings.autoSnap = it })
+        main.addView(divider())
+        main.addView(switchRow("Maniglie sfalsate", "Trascini da un anello a lato: il dito non copre il target", settings.offsetGrips) { settings.offsetGrips = it })
+        main.addView(divider())
+        main.addView(sliderRow("Sensibilità trascinamento", 10, 100, (settings.dragSensitivity * 100).toInt(), { "$it%" }) { settings.dragSensitivity = it / 100f })
+        p.addView(main)
+
+        p.addView(sectionTitle("Aspetto"))
+        val look = card()
+        look.addView(sliderRow("Opacità linee", 30, 255, settings.lineAlpha, { (it * 100 / 255).toString() + "%" }) { settings.lineAlpha = it })
+        look.addView(divider())
+        look.addView(sliderRow("Spessore linee", 1, 12, (settings.lineWidthDp * 2).toInt(), { String.format(Locale.US, "%.1f dp", it / 2f) }) { settings.lineWidthDp = it / 2f })
+        look.addView(divider())
+        look.addView(switchRow("Coordinate dei target", "Mostra la posizione in pixel sotto l'area", settings.showCoordinates) { settings.showCoordinates = it })
+        p.addView(look)
+
+        p.addView(sectionTitle("Area"))
+        val area = card()
+        area.addView(text("Proporzioni", 15f, TEXT, bold = true))
+        area.addView(text("Usate quando ridimensioni dagli angoli. ▣ e i lati le rendono libere.", 12f, SUB).apply { setPadding(0, dp(2f), 0, dp(10f)) })
+        area.addView(aspectChips())
+        area.addView(divider())
+        area.addView(primaryButton("Reimposta area e target", CARD_STROKE) {
+            settings.resetLayout()
+            Toast.makeText(this, "Posizioni reimpostate", Toast.LENGTH_SHORT).show()
+        })
+        p.addView(area)
+        return p
+    }
+
+    private fun aspectChips(): View {
+        val presets = listOf("Libera" to 0f, "2:1" to 2f, "16:9" to 16f / 9f, "4:3" to 4f / 3f, "1:1" to 1f)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val views = ArrayList<TextView>()
+        fun paint() {
+            val cur = settings.aspectRatio
+            presets.forEachIndexed { i, (_, r) ->
+                val on = kotlin.math.abs(r - cur) < 0.001f
+                views[i].setTextColor(if (on) Color.WHITE else SUB)
+                views[i].background = rounded(if (on) ACCENT else CARD_STROKE, 16f)
+            }
+        }
+        presets.forEach { (label, ratio) ->
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
+                setOnClickListener {
+                    settings.aspectRatio = ratio
+                    paint()
+                }
+            }
+            views.add(chip)
+            chips.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6f) })
+        }
+        paint()
+        box.addView(chips)
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10f), 0, 0)
+        }
         val input = EditText(this).apply {
             hint = "Personalizzata, es. 1.85"
+            setHintTextColor(SUB)
+            setTextColor(TEXT)
+            textSize = 14f
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            if (!matched && current > 0f) setText(String.format(Locale.US, "%.3f", current))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            background = rounded(CARD_STROKE, 12f)
+            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8f) }
         }
-        val apply = Button(this).apply {
+        val apply = TextView(this).apply {
             text = "Applica"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(16f), dp(9f), dp(16f), dp(9f))
+            background = rounded(ACCENT, 12f)
             setOnClickListener {
                 val v = input.text.toString().replace(',', '.').toFloatOrNull()
                 if (v == null || v < 0.2f || v > 6f) {
-                    input.setTextColor(Color.RED)
+                    input.setTextColor(RED)
                 } else {
-                    input.setTextColor(Color.WHITE)
-                    group.clearCheck()
+                    input.setTextColor(TEXT)
                     settings.aspectRatio = v
+                    paint()
                 }
             }
         }
         row.addView(input)
         row.addView(apply)
         box.addView(row)
+        return box
+    }
+
+    // ---------------------------------------------------------------- Guida
+
+    private fun guidePage(): View {
+        val p = page()
+        p.addView(text("Guida", 26f, TEXT, bold = true))
+        p.addView(text("Come funziona GeoOverlay e cosa fa ogni pulsante", 14f, SUB).apply { setPadding(0, dp(2f), 0, dp(14f)) })
+
+        p.addView(guideCard("🚀", "Primo avvio", listOf(
+            "Nella Home tocca \"Concedi permesso overlay\" e attiva \"Mostra sopra altre app\".",
+            "Tocca \"Avvia overlay\": Android chiede di registrare lo schermo, scegli \"Schermo intero\".",
+            "Apri il gioco: l'overlay resta sopra, con la barra flottante in alto.",
+        )))
+
+        p.addView(guideCard("🎛", "La barra flottante", listOf(
+            "✥  Trascinala per spostare la barra. Un tocco la riduce o la espande.",
+            "◉  Riduce o espande la barra. Target e maniglie restano attivi.",
+            "⤢  Modalità resize: compaiono angoli, lati e maniglia per spostare l'area. ✓ Salva, ↺ Annulla.",
+            "▣  Area automatica: riconosce il tavolo e mette l'area sul bordo interno delle sponde.",
+            "≡  Menu rapido: target sponda on/off, numero di sponde, linee, aggancio, maniglie.",
+            "◀ ▶  Spostano il target sponda di 1 pixel lungo il bordo. Tenendo premuto accelerano.",
+            "⚙  Apre questa app.   ✕  Chiude l'overlay.",
+        )))
+
+        p.addView(guideCard("🎯", "Target centrale (mirino giallo)", listOf(
+            "Trascinalo dove vuoi dentro l'area, oppure trascina l'anello collegato con la linea tratteggiata: così il dito non lo copre.",
+            "Aggancio: rilascialo vicino a una biglia e si centra da solo sulla più vicina. Con biglie attaccate tra loro resta dove lo metti.",
+            "Da lui partono le 6 linee blu verso l'imbocco delle buche.",
+        )))
+
+        p.addView(guideCard("🔵", "Target sponda (cerchio azzurro)", listOf(
+            "Scorre solo lungo il bordo dell'area, angoli compresi.",
+            "La linea azzurra va dal target centrale alla sponda; da lì le linee arancioni mostrano i rimbalzi.",
+            "Quante sponde mostrare e se vederlo del tutto si sceglie dal menu rapido ≡ o in Impostazioni.",
+        )))
+
+        p.addView(guideCard("▭", "Sistemare l'area", listOf(
+            "Il modo più veloce: apri il tavolo nel gioco e tocca ▣.",
+            "Per ritoccare: tocca ⤢, trascina angoli o lati, poi ✓ Salva.",
+            "Verticale e orizzontale hanno ognuno la propria area salvata: ruotando il telefono ritrovi quella giusta.",
+        )))
+
+        p.addView(guideCard("💡", "Consigli", listOf(
+            "Per posizionamenti finissimi abbassa \"Sensibilità trascinamento\" al 30–50%.",
+            "Se le linee disturbano, abbassa l'opacità o lo spessore in Impostazioni.",
+            "Se l'area automatica sbaglia, rifalla con il tavolo libero da menu o finestre del gioco.",
+        )))
+        return p
+    }
+
+    private fun guideCard(icon: String, title: String, lines: List<String>): View {
+        val c = card()
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(TextView(this).apply {
+            text = icon
+            textSize = 18f
+            gravity = Gravity.CENTER
+            background = rounded(Color.argb(45, 124, 92, 255), 12f)
+            layoutParams = LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { rightMargin = dp(12f) }
+        })
+        head.addView(text(title, 16f, TEXT, bold = true))
+        c.addView(head)
+        lines.forEach { line ->
+            c.addView(text("•  $line", 13.5f, Color.rgb(205, 209, 216)).apply {
+                setPadding(0, dp(8f), 0, 0)
+                setLineSpacing(dp(2f).toFloat(), 1f)
+            })
+        }
+        return c
+    }
+
+    // ---------------------------------------------------------------- componenti
+
+    private fun rounded(color: Int, radiusDp: Float) = GradientDrawable().apply {
+        cornerRadius = radiusDp * resources.displayMetrics.density
+        setColor(color)
+    }
+
+    private fun text(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        text = s
+        textSize = size
+        setTextColor(color)
+        if (bold) typeface = Typeface.DEFAULT_BOLD
+    }
+
+    private fun sectionTitle(s: String) = text(s.uppercase(Locale.ITALIAN), 12f, SUB, bold = true).apply {
+        letterSpacing = 0.08f
+        setPadding(dp(4f), dp(14f), 0, dp(8f))
+    }
+
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = GradientDrawable().apply {
+            cornerRadius = 18f * resources.displayMetrics.density
+            setColor(CARD)
+            setStroke(dp(1f), CARD_STROKE)
+        }
+        setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(12f)
+        }
+    }
+
+    private fun divider() = View(this).apply {
+        setBackgroundColor(CARD_STROKE)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f)).apply {
+            topMargin = dp(10f)
+            bottomMargin = dp(10f)
+        }
+    }
+
+    private fun primaryButton(label: String, color: Int, onClick: () -> Unit) = TextView(this).apply {
+        text = label
+        textSize = 16f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+        setPadding(dp(16f), dp(15f), dp(16f), dp(15f))
+        background = rounded(color, 16f)
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(10f)
+        }
+    }
+
+    private fun switchRow(title: String, desc: String, value: Boolean, onChange: (Boolean) -> Unit): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        texts.addView(text(title, 15f, TEXT, bold = true))
+        texts.addView(text(desc, 12f, SUB).apply { setPadding(0, dp(2f), dp(8f), 0) })
+        val sw = Switch(this).apply {
+            isChecked = value
+            setOnCheckedChangeListener { _, c -> onChange(c) }
+        }
+        row.addView(texts)
+        row.addView(sw)
+        row.setOnClickListener { sw.toggle() }
+        return row
+    }
+
+    private fun sliderRow(title: String, min: Int, max: Int, value: Int, format: (Int) -> String, onChange: (Int) -> Unit): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(text(title, 15f, TEXT, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val valueView = text(format(value.coerceIn(min, max)), 13f, ACCENT_2, bold = true)
+        head.addView(valueView)
+        box.addView(head)
+        box.addView(SeekBar(this).apply {
+            this.max = max - min
+            progress = value.coerceIn(min, max) - min
+            setPadding(0, dp(10f), 0, dp(4f))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    valueView.text = format(p + min)
+                    if (fromUser) onChange(p + min)
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        })
         return box
     }
 }

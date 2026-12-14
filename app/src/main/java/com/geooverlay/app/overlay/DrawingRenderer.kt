@@ -33,6 +33,7 @@ class DrawingRenderer(private val density: Float) {
         val showCoordinates: Boolean,
         val controlsVisible: Boolean,
         val resizeMode: Boolean,
+        val bankEnabled: Boolean = true,
     )
 
     /** Elementi di controllo da disegnare (solo quando i controlli sono visibili). */
@@ -100,13 +101,13 @@ class DrawingRenderer(private val density: Float) {
 
         val lw = dp(style.lineWidthDp)
         if (style.showPocketLines) drawPocketLines(canvas, r, style.lineAlpha, lw)
-        if (style.showReflection) drawPath(canvas, r.reflection, bounceOrange, style.lineAlpha, lw, style.showBouncePoints)
+        if (style.bankEnabled && style.showReflection) drawPath(canvas, r.reflection, bounceOrange, style.lineAlpha, lw, style.showBouncePoints)
         // Linea diretta tra i due target, sempre visibile (anche se i percorsi sono disattivati).
-        if (!style.showReflection) r.direct?.let { drawSegment(canvas, it, directCyan, style.lineAlpha, lw) }
+        if (style.bankEnabled && !style.showReflection) r.direct?.let { drawSegment(canvas, it, directCyan, style.lineAlpha, lw) }
 
         if (style.controlsVisible) handles.grips.forEach { (target, grip) -> drawGrip(canvas, target, grip) }
 
-        drawTarget(canvas, r.secondaryPoint, dp(11f), Color.rgb(0, 229, 255), r.secondarySides.size >= 2)
+        if (style.bankEnabled) drawTarget(canvas, r.secondaryPoint, dp(11f), Color.rgb(0, 229, 255), r.secondarySides.size >= 2)
         drawTarget(canvas, r.mainPoint, dp(11f), Color.rgb(255, 210, 60), false, scope = true)
 
         if (style.controlsVisible && style.resizeMode) {

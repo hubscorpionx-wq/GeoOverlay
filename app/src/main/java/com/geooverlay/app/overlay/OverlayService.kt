@@ -65,6 +65,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
     private var controlsVisible = true
     private lateinit var magnifier: Magnifier
+    private lateinit var quickMenu: QuickMenu
     /** Target che la lente sta ingrandendo: 0 nessuno, 1 principale, 2 sul bordo. */
     private var magnifierTarget = 0
     /** Target trascinato in questo momento (anche con la lente spenta): 0, 1 principale, 2 sul bordo. */
@@ -116,6 +117,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
         canvasView = OverlayCanvasView(this, renderer)
         magnifier = Magnifier(this, wm, density)
+        quickMenu = QuickMenu(this, wm, density, settings)
         wm.addView(canvasView, OverlayWindows.drawingParams())
 
         val cornerSize = (44 * density).toInt()
@@ -205,8 +207,13 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             override fun onToggleControls() {
                 barExpanded = !barExpanded
                 controlBar.setControlsVisible(barExpanded)
+                if (!barExpanded) quickMenu.hide()
             }
             override fun onAutoSize() = autoSizeArea()
+            override fun onQuickMenu() {
+                val a = controlBar.menuAnchor()
+                quickMenu.toggle(a[0], a[1])
+            }
             override fun onResizeToggle() = setResizeMode(!resizeMode, save = true)
             override fun onResizeCancel() = setResizeMode(false, save = false)
             override fun onStepSecondary(pixels: Double) {
@@ -370,9 +377,9 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         edgeHandles.values.forEach { it.setVisible(r) }
         moveHandle.setVisible(r)
         mainHandle.setVisible(v)
-        secondaryHandle.setVisible(v)
+        secondaryHandle.setVisible(v && settings.bankEnabled)
         mainGrip.setVisible(v && settings.offsetGrips)
-        secondaryGrip.setVisible(v && settings.offsetGrips)
+        secondaryGrip.setVisible(v && settings.offsetGrips && settings.bankEnabled)
     }
 
     // ---------------------------------------------------------------- aggiornamento in tempo reale
@@ -400,11 +407,16 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                 showCoordinates = settings.showCoordinates,
                 controlsVisible = controlsVisible,
                 resizeMode = resizeMode,
+                bankEnabled = settings.bankEnabled,
             ),
             DrawingRenderer.Handles(
                 moveHandle = movePoint,
                 edges = Edge.values().map { boundary.edgePoint(it) },
-                grips = if (showGrips) listOf(result.mainPoint to mainGripPoint, result.secondaryPoint to secGripPoint) else emptyList(),
+                grips = if (showGrips) {
+                    listOfNotNull(result.mainPoint to mainGripPoint, if (settings.bankEnabled) result.secondaryPoint to secGripPoint else null)
+                } else {
+                    emptyList()
+                },
             ),
         )
 
@@ -454,6 +466,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         when (key) {
             SettingsManager.K_ASPECT -> boundary.applyAspectRatio(save = true)
             SettingsManager.K_GRIPS -> applyHandleVisibility()
+            SettingsManager.K_BANK -> applyHandleVisibility()
             SettingsManager.K_RESET -> {
                 boundary.load()
                 boundary.save()
@@ -527,6 +540,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             secondaryGrip.detach()
             edgeHandles.values.forEach { it.detach() }
             cornerHandles.values.forEach { it.detach() }
+            quickMenu.hide()
             magnifier.release()
             runCatching { wm.removeViewImmediate(canvasView) }
         }

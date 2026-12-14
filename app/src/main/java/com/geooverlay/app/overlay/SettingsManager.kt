@@ -122,6 +122,11 @@ class SettingsManager(context: Context) {
         get() = prefs.getBoolean(K_AUTOSNAP, true)
         set(v) = prefs.edit().putBoolean(K_AUTOSNAP, v).apply()
 
+    /** Target sponda (sul perimetro) con la sua traiettoria: si può spegnere del tutto. */
+    var bankEnabled: Boolean
+        get() = prefs.getBoolean(K_BANK, true)
+        set(v) = prefs.edit().putBoolean(K_BANK, v).apply()
+
     /** Lente di ingrandimento durante il trascinamento dei target. */
     var magnifier: Boolean
         get() = prefs.getBoolean(K_MAGNIFIER, true)
@@ -180,6 +185,7 @@ class SettingsManager(context: Context) {
         const val K_POCKET_INSET = "pocket_inset"
         const val K_MAGNIFIER = "magnifier"
         const val K_AUTOSNAP = "auto_snap"
+        const val K_BANK = "bank_enabled"
         const val K_MAGNIFIER_ZOOM = "magnifier_zoom"
         const val K_RESET = "reset_token"
 

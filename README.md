@@ -29,6 +29,7 @@ L'APK viene compilato anche in automatico su GitHub: scheda Actions → ultima e
      - ✥ trascina la barra (un tocco la riduce o la espande)
      - ◉ riduce o espande la barra (maniglie e target restano attivi)
      - ▣ adatta l'area al tavolo riconosciuto sullo schermo
+     - ≡ menu rapido: target sponda on/off, numero di sponde, linee verso le buche, aggancio, maniglie
      - ◀ ▶ spostano il target secondario di 1 px (tenendo premuto accelerano)
      - ⚙ apre le impostazioni
      - ✕ chiude l'overlay
