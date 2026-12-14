@@ -258,12 +258,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
     private fun startMagnifier(which: Int) {
         dragTarget = which
-        // La lente serve solo per il target centrale.
-        if (which != 1 || !settings.magnifier || !magnifier.isCapturing) return
-        magnifierTarget = which
-        magnifier.zoom = settings.magnifierZoom
-        magnifier.show(if (which == 1) Color.rgb(255, 210, 60) else Color.rgb(0, 229, 255))
-        refresh()
+        // La lente è stata tolta: la cattura dello schermo resta solo per l'aggancio e l'area automatica.
     }
 
     private fun stopMagnifier() {

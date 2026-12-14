@@ -25,7 +25,6 @@ L'APK viene compilato anche in automatico su GitHub: scheda Actions → ultima e
    - **Maniglie sfalsate**: l'anello collegato a ogni target con una linea tratteggiata lo sposta senza coprirlo col dito.
    - **Maniglia sopra il bordo**: sposta l'area.
    - **Aggancio automatico alle biglie**: tocca o rilascia il target centrale su una biglia: l'overlay sparisce un istante, l'app riconosce la biglia e centra il target. Funziona sulle biglie isolate; con biglie attaccate il target resta dove lo metti.
-   - **Lente di ingrandimento**: mentre trascini un target, in un angolo compare la zona attorno al target ingrandita con un mirino al centro. All'avvio Android chiede il permesso di registrazione schermo: scegli "Schermo intero". Si disattiva nelle impostazioni.
    - **Barra**:
      - ✥ trascina la barra (un tocco la riduce o la espande)
      - ◉ riduce o espande la barra (maniglie e target restano attivi)
