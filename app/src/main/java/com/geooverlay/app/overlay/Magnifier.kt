@@ -18,6 +18,7 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
 
@@ -46,6 +47,8 @@ class Magnifier(
     private var frame: Bitmap? = null
 
     @Volatile private var active = false
+    @Volatile private var grabbing = false
+    private var frameAt = 0L
     private var attached = false
     private var focusX = 0f
     private var focusY = 0f
@@ -102,7 +105,7 @@ class Magnifier(
     private fun onImage(r: ImageReader) {
         val img = runCatching { r.acquireLatestImage() }.getOrNull() ?: return
         try {
-            if (!active) return
+            if (!active && !grabbing) return
             val plane = img.planes[0]
             val pixelStride = plane.pixelStride
             val rowStride = plane.rowStride
@@ -117,10 +120,38 @@ class Magnifier(
                 frame = bmp
             }
             runCatching { bmp.copyPixelsFromBuffer(buffer) }
+            frameAt = SystemClock.uptimeMillis()
             view.invalidate()
         } finally {
             img.close()
         }
+    }
+
+    /**
+     * Fornisce un'immagine dello schermo catturata dopo questa chiamata (attende al massimo ~0,5 s).
+     * Serve a riconoscere le biglie mentre l'overlay è nascosto.
+     */
+    fun grab(cb: (Bitmap?) -> Unit) {
+        if (projection == null) {
+            cb(null)
+            return
+        }
+        val requested = SystemClock.uptimeMillis()
+        grabbing = true
+        var tries = 0
+        val check = object : Runnable {
+            override fun run() {
+                tries++
+                val fresh = frameAt > requested + 40
+                if (fresh || tries >= 5) {
+                    grabbing = false
+                    cb(if (fresh) frame else null)
+                } else {
+                    handler.postDelayed(this, 100)
+                }
+            }
+        }
+        handler.postDelayed(check, 120)
     }
 
     // ---------------------------------------------------------------- finestra

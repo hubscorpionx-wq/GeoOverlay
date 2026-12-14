@@ -44,3 +44,6 @@ jobs:
           body: "Scarica GeoOverlay.apk qui sotto e aprilo sul telefono per installarlo."
           make_latest: true
           files: GeoOverlay.apk
+
+      - name: Test unitari (geometria e riconoscimento biglie)
+        run: gradle testDebugUnitTest --no-daemon

@@ -23,6 +23,11 @@ import com.geooverlay.app.geometry.GeometryEngine
 import com.geooverlay.app.geometry.Side
 import com.geooverlay.app.geometry.Vec2
 import com.geooverlay.app.ui.MainActivity
+import com.geooverlay.app.vision.BallDetector
+import android.graphics.Bitmap
+import android.view.View
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Servizio in primo piano che possiede le finestre overlay e collega i componenti:
@@ -60,6 +65,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     private lateinit var magnifier: Magnifier
     /** Target che la lente sta ingrandendo: 0 nessuno, 1 principale, 2 sul bordo. */
     private var magnifierTarget = 0
+    /** Target trascinato in questo momento (anche con la lente spenta): 0, 1 principale, 2 sul bordo. */
+    private var dragTarget = 0
     private var resizeMode = false
     private var resizeSnapshot: com.geooverlay.app.geometry.Bounds? = null
     private var density = 1f
@@ -242,6 +249,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     }
 
     private fun startMagnifier(which: Int) {
+        dragTarget = which
         if (!settings.magnifier || !magnifier.isCapturing) return
         magnifierTarget = which
         magnifier.zoom = settings.magnifierZoom
@@ -250,8 +258,68 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     }
 
     private fun stopMagnifier() {
+        val which = dragTarget
+        dragTarget = 0
         magnifierTarget = 0
         magnifier.hide()
+        if (which == 1 && settings.autoSnap) snapMainToBall()
+    }
+
+    /** Aggancio automatico: nasconde l'overlay un istante, cattura lo schermo e centra il target sulla biglia. */
+    private fun snapMainToBall() {
+        if (!magnifier.isCapturing) return
+        val start = targets.mainPoint()
+        canvasView.visibility = View.INVISIBLE
+        magnifier.grab { bmp ->
+            canvasView.visibility = View.VISIBLE
+            val center = bmp?.let { runCatching { findBall(it, start) }.getOrNull() }
+            if (center != null) {
+                targets.setMainPoint(center)
+                targets.save()
+            }
+            refresh()
+        }
+    }
+
+    /** Cerca una biglia isolata vicino a p nell'immagine dello schermo; null se non ce n'è una affidabile. */
+    private fun findBall(bmp: Bitmap, p: Vec2): Vec2? {
+        val b = boundary.bounds
+        val left = max(0, b.left.toInt())
+        val top = max(0, b.top.toInt())
+        val right = min(bmp.width, b.right.toInt())
+        val bottom = min(bmp.height, b.bottom.toInt())
+        if (right - left < 10 || bottom - top < 10) return null
+
+        // Colore del panno campionato su tutta l'area di gioco.
+        val step = max(3, min(right - left, bottom - top) / 50)
+        val samples = IntArray(((right - left) / step + 1) * ((bottom - top) / step + 1))
+        var n = 0
+        var y = top
+        while (y < bottom) {
+            var x = left
+            while (x < right) {
+                samples[n++] = bmp.getPixel(x, y)
+                x += step
+            }
+            y += step
+        }
+        val felt = BallDetector.estimateFelt(samples, n) ?: return null
+
+        // Finestra di ricerca attorno al target.
+        val searchR = 34.0 * density
+        val half = (searchR * 2).toInt()
+        val x0 = max(0, p.x.toInt() - half)
+        val y0 = max(0, p.y.toInt() - half)
+        val x1 = min(bmp.width, p.x.toInt() + half + 1)
+        val y1 = min(bmp.height, p.y.toInt() + half + 1)
+        val w = x1 - x0
+        val h = y1 - y0
+        if (w < 8 || h < 8) return null
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, x0, y0, w, h)
+        val ball = BallDetector.detect(px, w, h, p.x - x0 - 0.5, p.y - y0 - 0.5, searchR, felt) ?: return null
+        if (!ball.isReliable) return null
+        return Vec2(ball.x + x0 + 0.5, ball.y + y0 + 0.5)
     }
 
     private fun applyHandleVisibility() {

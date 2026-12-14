@@ -116,8 +116,8 @@ class MainActivity : Activity() {
                 if (OverlayService.isRunning) {
                     OverlayService.stop(this@MainActivity)
                 } else if (Settings.canDrawOverlays(this@MainActivity)) {
-                    if (settings.magnifier) {
-                        // La lente ha bisogno del permesso di registrazione schermo.
+                    if (settings.magnifier || settings.autoSnap) {
+                        // Lente e aggancio alle biglie hanno bisogno del permesso di registrazione schermo.
                         val mpm = getSystemService(MediaProjectionManager::class.java)
                         @Suppress("DEPRECATION")
                         startActivityForResult(mpm.createScreenCaptureIntent(), REQ_PROJECTION)
@@ -155,11 +155,14 @@ class MainActivity : Activity() {
             { "$it%" }) { settings.dragSensitivity = it / 100f })
         col.addView(check("Maniglie sfalsate: trascina i target da un anello a lato, così il dito non li copre",
             settings.offsetGrips) { settings.offsetGrips = it })
+        col.addView(check("Aggancio automatico: tocca o rilascia il target centrale su una biglia e si centra da solo",
+            settings.autoSnap) { settings.autoSnap = it })
         col.addView(check("Lente di ingrandimento mentre trascini un target", settings.magnifier) { settings.magnifier = it })
         col.addView(slider("Ingrandimento lente", 15, 80, (settings.magnifierZoom * 10).toInt(),
             { String.format(Locale.US, "%.1f×", it / 10f) }) { settings.magnifierZoom = it / 10f })
-        col.addView(note("La lente usa il permesso di registrazione schermo: all'avvio scegli \"Schermo intero\". " +
-            "Le immagini servono solo a disegnare la lente e non vengono salvate né inviate."))
+        col.addView(note("Lente e aggancio usano il permesso di registrazione schermo: all'avvio scegli \"Schermo intero\". " +
+            "Le immagini restano in memoria solo per la lente e il riconoscimento delle biglie: non vengono salvate né inviate. " +
+            "L'aggancio funziona sulle biglie isolate; con biglie attaccate tra loro il target resta dove lo metti."))
         col.addView(note("Sotto il 100% il target si muove meno del dito, per posizionamenti fini. " +
             "Le frecce ◀ ▶ della barra spostano il target sul perimetro di 1 px per tocco."))
 

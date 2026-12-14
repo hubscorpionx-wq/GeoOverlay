@@ -117,6 +117,11 @@ class SettingsManager(context: Context) {
         get() = prefs.getFloat(K_POCKET_INSET, 14f)
         set(v) = prefs.edit().putFloat(K_POCKET_INSET, v.coerceIn(0f, 80f)).apply()
 
+    /** Aggancio automatico del target centrale al centro della biglia più vicina. */
+    var autoSnap: Boolean
+        get() = prefs.getBoolean(K_AUTOSNAP, true)
+        set(v) = prefs.edit().putBoolean(K_AUTOSNAP, v).apply()
+
     /** Lente di ingrandimento durante il trascinamento dei target. */
     var magnifier: Boolean
         get() = prefs.getBoolean(K_MAGNIFIER, true)
@@ -174,6 +179,7 @@ class SettingsManager(context: Context) {
         const val K_GRIPS = "offset_grips"
         const val K_POCKET_INSET = "pocket_inset"
         const val K_MAGNIFIER = "magnifier"
+        const val K_AUTOSNAP = "auto_snap"
         const val K_MAGNIFIER_ZOOM = "magnifier_zoom"
         const val K_RESET = "reset_token"
 
