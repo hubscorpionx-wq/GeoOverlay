@@ -106,7 +106,7 @@ class MainActivity : Activity() {
                 try {
                     val bitmap = contentResolver.openInputStream(data.data!!)?.use { android.graphics.BitmapFactory.decodeStream(it) }
                     if (bitmap != null) {
-                        val scale = minOf(1f, 900f / maxOf(bitmap.width, bitmap.height))
+                        val scale = minOf(1f, 1280f / maxOf(bitmap.width, bitmap.height))
                         val sample = android.graphics.Bitmap.createScaledBitmap(bitmap, maxOf(1, (bitmap.width * scale).toInt()), maxOf(1, (bitmap.height * scale).toInt()), true)
                         val w = sample.width
                         val h = sample.height
@@ -128,7 +128,7 @@ class MainActivity : Activity() {
                             val felt = com.geooverlay.app.vision.BallDetector.estimateFelt(samples, n)
                             if (felt != null) {
                                 val radius = (bounds.right - bounds.left) / 66.0
-                                val step = maxOf(5, radius.toInt() * 2)
+                                val step = maxOf(4, radius.toInt())
                                 val seen = ArrayList<Pair<Double, Double>>()
                                 val hsv = FloatArray(3)
                                 for (y in bounds.top until bounds.bottom step step) for (x in bounds.left until bounds.right step step) {
@@ -139,9 +139,10 @@ class MainActivity : Activity() {
                                     if (cw < 3 || ch < 3) continue
                                     val crop = IntArray(cw * ch) { i -> pixels[(t + i / cw) * w + l + i % cw] }
                                     val b = com.geooverlay.app.vision.BallDetector.detect(crop, cw, ch, (x-l).toDouble(), (y-t).toDouble(), radius * 1.4, felt, openRadius = 1) ?: continue
-                                    if (!b.isReliable || b.radius !in radius * 0.65..radius * 1.5) continue
+                                    if (!b.isReliable || b.radius !in radius * 0.78..radius * 1.35) continue
                                     val bx = b.x + l
                                     val by = b.y + t
+                                    if (bx < bounds.left + radius * 0.65 || bx > bounds.right - radius * 0.65 || by < bounds.top + radius * 0.65 || by > bounds.bottom - radius * 0.65) continue
                                     if (seen.any { kotlin.math.hypot(it.first-bx,it.second-by) < radius * 1.5 }) continue
                                     seen.add(bx to by)
                                     var white = 0
