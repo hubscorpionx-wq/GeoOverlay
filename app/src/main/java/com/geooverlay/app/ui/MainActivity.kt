@@ -119,7 +119,7 @@ class MainActivity : Activity() {
             setBackgroundColor(CARD)
             setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
         }
-        val items = listOf("⌂" to "Home", "⚙" to "Impostazioni", "?" to "Guida", "◎" to "Allenamento")
+        val items = listOf("⌂" to "Home", "⚙" to "Impostazioni", "?" to "Guida")
         items.forEachIndexed { i, (icon, name) ->
             val tab = TextView(this).apply {
                 text = "$icon\n$name"
@@ -145,7 +145,6 @@ class MainActivity : Activity() {
         val page = when (i) {
             0 -> homePage()
             1 -> settingsPage()
-            3 -> trainingPage()
             else -> guidePage()
         }
         content.removeAllViews()
@@ -158,52 +157,6 @@ class MainActivity : Activity() {
     private fun page() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(18f), dp(22f), dp(18f), dp(24f))
-    }
-
-    private fun trainingPage(): View {
-        val p = page()
-        p.addView(text("Allenamento", 26f, TEXT, bold = true))
-        p.addView(text("Tavolo virtuale: tocca per spostare la biglia gialla e osservare le traiettorie geometriche. Non usa la cattura dello schermo.", 14f, SUB))
-        val table = object : View(this) {
-            private val paint = android.graphics.Paint(3)
-            private var u = 0.45f
-            private var v = 0.55f
-            override fun onDraw(canvas: android.graphics.Canvas) {
-                super.onDraw(canvas)
-                val m = 24f
-                val right = width - m
-                val bottom = height - m
-                if (right <= m || bottom <= m) return
-                paint.color = Color.rgb(25, 100, 77)
-                canvas.drawRoundRect(m, m, right, bottom, 12f, 12f, paint)
-                val x = m + u * (right - m)
-                val y = m + v * (bottom - m)
-                val pockets = listOf(m to m, width / 2f to m, right to m, right to bottom, width / 2f to bottom, m to bottom)
-                paint.strokeWidth = 2f
-                for ((px, py) in pockets) {
-                    paint.color = Color.argb(160, 220, 240, 255)
-                    canvas.drawLine(x, y, px, py, paint)
-                    paint.color = Color.BLACK
-                    canvas.drawCircle(px, py, 10f, paint)
-                }
-                paint.color = Color.YELLOW
-                canvas.drawCircle(x, y, 10f, paint)
-            }
-            override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
-                if (width <= 48 || height <= 48) return false
-                if (event.action == android.view.MotionEvent.ACTION_DOWN || event.action == android.view.MotionEvent.ACTION_MOVE) {
-                    parent.requestDisallowInterceptTouchEvent(true)
-                    u = ((event.x - 24f) / (width - 48f)).coerceIn(0f, 1f)
-                    v = ((event.y - 24f) / (height - 48f)).coerceIn(0f, 1f)
-                    invalidate()
-                }
-                if (event.action == android.view.MotionEvent.ACTION_UP) performClick()
-                return true
-            }
-            override fun performClick(): Boolean { super.performClick(); return true }
-        }
-        p.addView(table, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220f)))
-        return p
     }
 
     // ---------------------------------------------------------------- Home
