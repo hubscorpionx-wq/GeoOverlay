@@ -101,106 +101,6 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 73) {
-            if (resultCode == RESULT_OK && data?.data != null) {
-                try {
-                    val bitmap = contentResolver.openInputStream(data.data!!)?.use { android.graphics.BitmapFactory.decodeStream(it) }
-                    if (bitmap != null) {
-                        val scale = minOf(1f, 1280f / maxOf(bitmap.width, bitmap.height))
-                        val sample = android.graphics.Bitmap.createScaledBitmap(bitmap, maxOf(1, (bitmap.width * scale).toInt()), maxOf(1, (bitmap.height * scale).toInt()), true)
-                        val w = sample.width
-                        val h = sample.height
-                        val pixels = IntArray(w * h)
-                        sample.getPixels(pixels, 0, w, 0, 0, w, h)
-                        val bounds = com.geooverlay.app.vision.TableDetector.detect(pixels, w, h, w / 2, h / 2)
-                        val annotated = sample.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
-                        val canvas = android.graphics.Canvas(annotated)
-                        val pen = android.graphics.Paint(3).apply { color = Color.CYAN; strokeWidth = 2f; style = android.graphics.Paint.Style.STROKE }
-                        if (bounds != null) canvas.drawRect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat(), pen)
-                        var detected = 0
-                        val inventory = linkedMapOf<String, Int>()
-                        if (bounds != null) {
-                            val samples = IntArray(w * h)
-                            var n = 0
-                            for (y in bounds.top.coerceAtLeast(0) until bounds.bottom.coerceAtMost(h) step 3)
-                                for (x in bounds.left.coerceAtLeast(0) until bounds.right.coerceAtMost(w) step 3)
-                                    samples[n++] = pixels[y * w + x]
-                            val felt = com.geooverlay.app.vision.BallDetector.estimateFelt(samples, n)
-                            if (felt != null) {
-                                val radius = (bounds.right - bounds.left) / 66.0
-                                val step = maxOf(4, radius.toInt())
-                                val seen = ArrayList<Pair<Double, Double>>()
-                                val hsv = FloatArray(3)
-                                for (y in bounds.top until bounds.bottom step step) for (x in bounds.left until bounds.right step step) {
-                                    val l = maxOf(0, x - step)
-                                    val t = maxOf(0, y - step)
-                                    val cw = minOf(w - l, step * 2 + 1)
-                                    val ch = minOf(h - t, step * 2 + 1)
-                                    if (cw < 3 || ch < 3) continue
-                                    val crop = IntArray(cw * ch) { i -> pixels[(t + i / cw) * w + l + i % cw] }
-                                    val b = com.geooverlay.app.vision.BallDetector.detect(crop, cw, ch, (x-l).toDouble(), (y-t).toDouble(), radius * 1.4, felt, openRadius = 1) ?: continue
-                                    if (!b.isReliable || b.radius !in radius * 0.78..radius * 1.35) continue
-                                    val bx = b.x + l
-                                    val by = b.y + t
-                                    if (bx < bounds.left + radius * 0.65 || bx > bounds.right - radius * 0.65 || by < bounds.top + radius * 0.65 || by > bounds.bottom - radius * 0.65) continue
-                                    if (seen.any { kotlin.math.hypot(it.first-bx,it.second-by) < radius * 1.5 }) continue
-                                    seen.add(bx to by)
-                                    var white = 0
-                                    var dark = 0
-                                    var colored = 0
-                                    var rimWhite = 0
-                                    var rimTotal = 0
-                                    var total = 0
-                                    val rr = b.radius * 0.8
-                                    for (iy in (by-rr).toInt().coerceAtLeast(0)..(by+rr).toInt().coerceAtMost(h-1))
-                                        for (ix in (bx-rr).toInt().coerceAtLeast(0)..(bx+rr).toInt().coerceAtMost(w-1)) {
-                                            if (kotlin.math.hypot(ix-bx,iy-by)>rr) continue
-                                            com.geooverlay.app.vision.BallDetector.hsv(pixels[iy*w+ix],hsv)
-                                            total++
-                                            if (hsv[1]<0.25f && hsv[2]>0.65f) white++
-                                            if (hsv[2]<0.38f) dark++
-                                            if (hsv[1]>0.38f && hsv[2]>0.30f) colored++
-                                            if (kotlin.math.hypot(ix-bx,iy-by)>b.radius*0.52) {
-                                                rimTotal++
-                                                if (hsv[1]<0.30f && hsv[2]>0.62f) rimWhite++
-                                            }
-                                        }
-                                    val label = when {
-                                        total == 0 -> "?"
-                                        dark.toDouble()/total > 0.40 && colored.toDouble()/total < 0.18 -> "8?"
-                                        white.toDouble()/total > 0.32 && colored.toDouble()/total < 0.22 -> "Bianca?"
-                                        rimWhite.toDouble()/maxOf(1,rimTotal) > 0.19 -> "Spezzata?"
-                                        else -> "Intera?"
-                                    }
-                                    pen.color = Color.YELLOW
-                                    pen.style = android.graphics.Paint.Style.STROKE
-                                    canvas.drawCircle(bx.toFloat(),by.toFloat(),b.radius.toFloat(),pen)
-                                    pen.style = android.graphics.Paint.Style.FILL
-                                    pen.textSize = 15f
-                                    canvas.drawText(label,bx.toFloat(),(by-b.radius-3).toFloat(),pen)
-                                    detected++
-                                    inventory[label] = (inventory[label] ?: 0) + 1
-                                }
-                            }
-                        }
-                        val image = android.widget.ImageView(this).apply {
-                            setImageBitmap(annotated)
-                            adjustViewBounds = true
-                            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                        }
-                        android.app.AlertDialog.Builder(this@MainActivity)
-                            .setTitle(if (bounds != null) "Biglie candidate: $detected" else "Tavolo non riconosciuto")
-                            .setView(image)
-                            .setMessage(if (inventory.isEmpty()) "Nessuna biglia riconosciuta con affidabilità." else inventory.entries.joinToString("\n") { "${it.key}: ${it.value}" } + "\nClassificazione indicativa; verifica visivamente dopo la partita.")
-                            .setPositiveButton("Chiudi", null)
-                            .show()
-                    }
-                } catch (e: Exception) {
-                    Toast.makeText(this, "Impossibile aprire immagine", Toast.LENGTH_SHORT).show()
-                }
-            }
-            return
-        }
         if (requestCode != REQ_PROJECTION) return
         if (resultCode == RESULT_OK && data != null) {
             OverlayService.start(this, resultCode, data)
@@ -304,12 +204,6 @@ class MainActivity : Activity() {
             setPadding(dp(4f), dp(8f), dp(4f), dp(18f))
         })
 
-        p.addView(primaryButton("Importa immagine", ACCENT_2) {
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "image/*"
-            }, 73)
-        })
         p.addView(sectionTitle("Scorciatoie"))
         val quick = card()
         quick.addView(switchRow("Target sponda e traiettoria", "Il cerchio azzurro sul bordo con i rimbalzi", settings.bankEnabled) { settings.bankEnabled = it })
