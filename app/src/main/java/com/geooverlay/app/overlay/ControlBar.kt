@@ -47,8 +47,8 @@ class ControlBar(
         gravity = Gravity.CENTER_VERTICAL
         background = GradientDrawable().apply {
             cornerRadius = 22f * density
-            setColor(Color.argb(235, 8, 13, 24))
-            setStroke(dp(1f), Color.argb(120, 0, 191, 255))
+            setColor(Color.argb(200, 18, 16, 28))
+            setStroke(dp(1f), Color.argb(120, 255, 255, 255))
         }
         setPadding(dp(4f), dp(2f), dp(4f), dp(2f))
         elevation = 6f * density
@@ -127,6 +127,8 @@ class ControlBar(
         toggle.text = if (visible) "◉" else "○"
         toggle.alpha = if (visible) 1f else 0.7f
     }
+
+    fun setCaptureHidden(hidden: Boolean) { root.visibility = if (hidden) View.INVISIBLE else View.VISIBLE }
 
     /** Punto sotto la barra dove aprire il menu rapido. */
     fun menuAnchor(): IntArray = intArrayOf(params.x, params.y + root.height + dp(6f))

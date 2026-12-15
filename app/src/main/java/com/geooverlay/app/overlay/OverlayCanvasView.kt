@@ -16,12 +16,14 @@ class OverlayCanvasView(context: Context, private val renderer: DrawingRenderer)
     private var result: GeometryResult? = null
     private var style: DrawingRenderer.Style? = null
     private var handles = DrawingRenderer.Handles(null, emptyList(), emptyList())
+    private var analysis: DrawingRenderer.Analysis? = null
     private val loc = IntArray(2)
 
-    fun update(result: GeometryResult, style: DrawingRenderer.Style, handles: DrawingRenderer.Handles) {
+    fun update(result: GeometryResult, style: DrawingRenderer.Style, handles: DrawingRenderer.Handles, analysis: DrawingRenderer.Analysis? = null) {
         this.result = result
         this.style = style
         this.handles = handles
+        this.analysis = analysis
         postInvalidateOnAnimation()
     }
 
@@ -32,7 +34,7 @@ class OverlayCanvasView(context: Context, private val renderer: DrawingRenderer)
         getLocationOnScreen(loc)
         canvas.save()
         canvas.translate(-loc[0].toFloat(), -loc[1].toFloat())
-        renderer.draw(canvas, r, s, handles)
+        renderer.draw(canvas, r, s, handles, analysis)
         canvas.restore()
     }
 }

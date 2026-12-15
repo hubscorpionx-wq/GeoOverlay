@@ -128,7 +128,29 @@ object BallDetector {
         minX: Double = 0.0, minY: Double = 0.0, maxX: Double = w.toDouble(), maxY: Double = h.toDouble(),
         openRadius: Int = 2,
     ): Ball? {
-        if (w < 3 || h < 3) return null
+        val candidates = detectCandidates(px, w, h, tapX, tapY, searchR, felt, minX, minY, maxX, maxY, openRadius, 8, null)
+        return candidates.firstOrNull { it.isReliable } ?: candidates.firstOrNull()
+    }
+
+    /** Scansione unica della scena: separa i massimi locali anche quando due dischi si toccano. */
+    fun detectAll(px: IntArray, w: Int, h: Int, felt: Felt, expectedRadius: Double): List<Ball> {
+        if (!expectedRadius.isFinite() || expectedRadius < 2.0) return emptyList()
+        return detectCandidates(px, w, h, w / 2.0, h / 2.0, hypot(w.toDouble(), h.toDouble()), felt,
+            0.0, 0.0, w.toDouble(), h.toDouble(), max(1, (expectedRadius * 0.24).roundToInt()), 96, expectedRadius)
+            .filter { it.isReliable && it.radius in expectedRadius * 0.65..expectedRadius * 1.4 }
+            .sortedByDescending { it.fraction - it.residual }
+            .fold(mutableListOf<Ball>()) { accepted, b ->
+                if (accepted.size < 16 && accepted.none { hypot(it.x - b.x, it.y - b.y) < min(it.radius, b.radius) * 1.3 }) accepted.add(b)
+                accepted
+            }
+    }
+
+    private fun detectCandidates(
+        px: IntArray, w: Int, h: Int, tapX: Double, tapY: Double, searchR: Double, felt: Felt,
+        minX: Double, minY: Double, maxX: Double, maxY: Double, openRadius: Int,
+        limit: Int, expectedRadius: Double?,
+    ): List<Ball> {
+        if (w < 3 || h < 3 || w.toLong() * h > px.size) return emptyList()
         val n = w * h
         val hue = FloatArray(n)
         val sat = FloatArray(n)
@@ -152,7 +174,7 @@ object BallDetector {
                 m++
             }
         }
-        if (m < 50) return null
+        if (m < 50) return emptyList()
         val sMed = median(sList, m)
         val vMed = median(vList, m)
         val tS = max(0.25f, 3f * mad(sList, m, sMed))
@@ -199,7 +221,7 @@ object BallDetector {
             val v = dt[y * w + x]
             if (v > peak) peak = v
         }
-        if (peak < 2f) return null
+        if (peak < 2f) return emptyList()
 
         // Massimi locali della distanza (≥ metà del picco): ognuno è il centro approssimato di una biglia.
         val candidates = ArrayList<DoubleArray>()
@@ -209,7 +231,8 @@ object BallDetector {
             val d2 = dx * dx + dy * dy
             if (d2 > r2) continue
             val v = dt[y * w + x]
-            if (v < 0.5f * peak) continue
+            if (expectedRadius == null && v < 0.5f * peak) continue
+            if (expectedRadius != null && (v < expectedRadius * 0.55 || v > expectedRadius * 1.4)) continue
             var isMax = true
             loop@ for (oy in -1..1) for (ox in -1..1) {
                 if (dt[(y + oy) * w + (x + ox)] > v) { isMax = false; break@loop }
@@ -220,16 +243,13 @@ object BallDetector {
             for (c in candidates) if (hypot(c[0] - x, c[1] - y) < v) { dup = true; break }
             if (!dup) candidates.add(doubleArrayOf(x.toDouble(), y.toDouble(), v.toDouble(), d2))
         }
-        if (candidates.isEmpty()) return null
-        candidates.sortBy { it[3] }
+        if (candidates.isEmpty()) return emptyList()
+        if (expectedRadius == null) candidates.sortBy { it[3] }
+        else candidates.sortBy { abs(it[2] - expectedRadius) }
 
-        var first: Ball? = null
-        for (c in candidates.take(8)) {
-            val b = refine(mask, raw, w, h, c[0].toInt(), c[1].toInt(), c[2].toFloat())
-            if (first == null) first = b
-            if (b.isReliable) return b
+        return candidates.take(limit).map { c ->
+            refine(mask, raw, w, h, c[0].toInt(), c[1].toInt(), c[2].toFloat())
         }
-        return first
     }
 
     /** Riempie i buchi chiusi della maschera (zone di panno circondate da "biglia"). */

@@ -40,7 +40,7 @@ class MainActivity : Activity() {
         val BG = Color.rgb(15, 17, 21)
         val CARD = Color.rgb(26, 29, 36)
         val CARD_STROKE = Color.rgb(38, 42, 52)
-        val ACCENT = Color.rgb(0, 191, 255)
+        val ACCENT = Color.rgb(124, 92, 255)
         val ACCENT_2 = Color.rgb(60, 200, 255)
         val TEXT = Color.rgb(236, 238, 242)
         val SUB = Color.rgb(154, 160, 170)
@@ -69,13 +69,26 @@ class MainActivity : Activity() {
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(bottomBar())
         setContentView(root)
-        showTab(0)
+        if (Build.VERSION.SDK_INT >= 35) {
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                val safe = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                insets
+            }
+            root.requestApplyInsets()
+        }
+        showTab(savedInstanceState?.getInt("current_tab", 0)?.coerceIn(0, 2) ?: 0)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("current_tab", currentTab)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
@@ -92,7 +105,10 @@ class MainActivity : Activity() {
             // Aggancio alle biglie e area automatica hanno bisogno del permesso di registrazione schermo.
             val mpm = getSystemService(MediaProjectionManager::class.java)
             @Suppress("DEPRECATION")
-            startActivityForResult(mpm.createScreenCaptureIntent(), REQ_PROJECTION)
+            val request = if (Build.VERSION.SDK_INT >= 34) {
+                mpm.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+            } else mpm.createScreenCaptureIntent()
+            startActivityForResult(request, REQ_PROJECTION)
             return
         }
         content.postDelayed({ if (currentTab == 0) showTab(0) }, 350)
@@ -140,7 +156,7 @@ class MainActivity : Activity() {
             val on = k == i
             t.setTextColor(if (on) TEXT else SUB)
             t.typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            t.background = if (on) rounded(Color.argb(40, 0, 191, 255), 14f) else null
+            t.background = if (on) rounded(Color.argb(40, 124, 92, 255), 14f) else null
         }
         val page = when (i) {
             0 -> homePage()
@@ -163,7 +179,8 @@ class MainActivity : Activity() {
 
     private fun homePage(): View {
         val p = page()
-        p.addView(text("GeoOverlay", 28f, TEXT, bold = true))
+        p.addView(text("GeoOverlay Advanced", 28f, TEXT, bold = true))
+        p.addView(text("VERSIONE ${packageManager.getPackageInfo(packageName, 0).versionName ?: "1.4"}", 12f, ACCENT_2, bold = true))
         p.addView(text("Linee guida e geometria sopra qualsiasi app", 14f, SUB).apply { setPadding(0, dp(2f), 0, dp(18f)) })
 
         val canDraw = Settings.canDrawOverlays(this)
@@ -244,6 +261,57 @@ class MainActivity : Activity() {
             }
         }) { settings.pocketInsetDp = it.toFloat() })
         p.addView(pockets)
+
+        p.addView(sectionTitle("Fisica avanzata"))
+        val physics = card()
+        physics.addView(text("Modello sperimentale collegato alla scansione Smart Aim. Forza ed effetto sono stime, non misure reali.", 12f, SUB))
+        physics.addView(switchRow("Modello fisico", "Mostra le traiettorie stimate dopo l’impatto", settings.physicsEnabled) { settings.physicsEnabled = it })
+        physics.addView(divider())
+        physics.addView(sliderRow("Forza stimata", 10, 100, (settings.shotStrength * 100).toInt(), { "$it%" }) { settings.shotStrength = it / 100f })
+        physics.addView(divider())
+        physics.addView(sliderRow("Restituzione biglia", 50, 100, (settings.restitution * 100).toInt(), { "$it%" }) { settings.restitution = it / 100f })
+        physics.addView(divider())
+        physics.addView(sliderRow("Effetto / spin", 0, 100, (settings.spinAmount * 100).toInt(), { "$it%" }) { settings.spinAmount = it / 100f })
+        physics.addView(divider())
+        physics.addView(sliderRow("Elasticità sponde", 50, 100, (settings.cushionRestitution * 100).toInt(), { "$it%" }) { settings.cushionRestitution = it / 100f })
+        physics.addView(divider())
+        physics.addView(switchRow("Rilevamento buche", "Considera le sei buche nella simulazione fisica", settings.pocketDetection) { settings.pocketDetection = it })
+        p.addView(physics)
+
+        p.addView(sectionTitle("Interfaccia Dark Premium"))
+        val premium = card()
+        premium.addView(switchRow("Modalità minimalista", "Nasconde mirini e maniglie, lasciando le linee essenziali", settings.minimalMode) { settings.minimalMode = it })
+        premium.addView(divider())
+        premium.addView(sliderRow("Colore interfaccia", 0, 3, settings.accentPreset, {
+            listOf("Viola", "Ciano", "Verde", "Ambra")[it.coerceIn(0, 3)]
+        }) { settings.accentPreset = it })
+        premium.addView(divider())
+        premium.addView(primaryButton("Ripristina aspetto", CARD_STROKE) {
+            settings.resetAppearance()
+            showTab(1)
+            Toast.makeText(this, "Aspetto ripristinato", Toast.LENGTH_SHORT).show()
+        })
+        p.addView(premium)
+
+        p.addView(sectionTitle("Profili aspetto"))
+        val profiles = card()
+        profiles.addView(text("Tre configurazioni di colore, linee e modalità minimalista. Area e target restano invariati.", 12f, SUB))
+        for (slot in 1..3) {
+            profiles.addView(divider())
+            profiles.addView(text("Profilo $slot · " + if (settings.hasAppearanceProfile(slot)) "Salvato" else "Vuoto", 15f, TEXT))
+            profiles.addView(primaryButton("Salva profilo $slot", CARD_STROKE) {
+                settings.saveAppearanceProfile(slot)
+                Toast.makeText(this, "Profilo $slot salvato", Toast.LENGTH_SHORT).show()
+                showTab(1)
+            })
+            profiles.addView(primaryButton("Carica profilo $slot", ACCENT) {
+                if (settings.restoreAppearanceProfile(slot)) {
+                    Toast.makeText(this, "Profilo $slot caricato", Toast.LENGTH_SHORT).show()
+                    showTab(1)
+                }
+            }.apply { isEnabled = settings.hasAppearanceProfile(slot); alpha = if (isEnabled) 1f else 0.4f })
+        }
+        p.addView(profiles)
 
         p.addView(sectionTitle("Target centrale"))
         val main = card()
@@ -402,7 +470,7 @@ class MainActivity : Activity() {
             text = icon
             textSize = 18f
             gravity = Gravity.CENTER
-            background = rounded(Color.argb(45, 0, 191, 255), 12f)
+            background = rounded(Color.argb(45, 124, 92, 255), 12f)
             layoutParams = LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { rightMargin = dp(12f) }
         })
         head.addView(text(title, 16f, TEXT, bold = true))

@@ -8,6 +8,10 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import com.geooverlay.app.geometry.GeometryResult
+import com.geooverlay.app.geometry.ShotAnalysis
+import com.geooverlay.app.geometry.PhysicsEngine
+import com.geooverlay.app.vision.ObservedBall
+import com.geooverlay.app.vision.BallKind
 import com.geooverlay.app.geometry.Segment
 import com.geooverlay.app.geometry.Side
 import com.geooverlay.app.geometry.TracePath
@@ -34,6 +38,8 @@ class DrawingRenderer(private val density: Float) {
         val controlsVisible: Boolean,
         val resizeMode: Boolean,
         val bankEnabled: Boolean = true,
+        val minimalMode: Boolean = false,
+        val accentPreset: Int = 0,
     )
 
     /** Elementi di controllo da disegnare (solo quando i controlli sono visibili). */
@@ -42,6 +48,8 @@ class DrawingRenderer(private val density: Float) {
         val edges: List<Vec2>,
         val grips: List<Pair<Vec2, Vec2>>,
     )
+
+    data class Analysis(val balls: List<ObservedBall>, val shot: ShotAnalysis.Shot?, val physics: PhysicsEngine.ImpactSimulation?)
 
     private fun dp(v: Float) = v * density
 
@@ -96,8 +104,8 @@ class DrawingRenderer(private val density: Float) {
 
     private val path = Path()
 
-    fun draw(canvas: Canvas, r: GeometryResult, style: Style, handles: Handles) {
-        drawArea(canvas, r, style)
+    fun draw(canvas: Canvas, r: GeometryResult, style: Style, handles: Handles, analysis: Analysis? = null) {
+        if (!style.minimalMode) drawArea(canvas, r, style)
 
         val lw = dp(style.lineWidthDp)
         if (style.showPocketLines) drawPocketLines(canvas, r, style.lineAlpha, lw)
@@ -105,19 +113,55 @@ class DrawingRenderer(private val density: Float) {
         // Linea diretta tra i due target, sempre visibile (anche se i percorsi sono disattivati).
         if (style.bankEnabled && !style.showReflection) r.direct?.let { drawSegment(canvas, it, directCyan, style.lineAlpha, lw) }
 
-        if (style.controlsVisible) handles.grips.forEach { (target, grip) -> drawGrip(canvas, target, grip) }
+        if (!style.minimalMode && style.controlsVisible) handles.grips.forEach { (target, grip) -> drawGrip(canvas, target, grip) }
 
-        if (style.bankEnabled) drawTarget(canvas, r.secondaryPoint, dp(11f), Color.rgb(0, 229, 255), r.secondarySides.size >= 2)
-        drawTarget(canvas, r.mainPoint, dp(11f), Color.rgb(255, 210, 60), false, scope = true)
+        val palette = intArrayOf(Color.rgb(124, 92, 255), Color.rgb(0, 210, 255), Color.rgb(55, 210, 135), Color.rgb(255, 180, 55))
+        val targetColor = palette[style.accentPreset.coerceIn(0, 3)]
+        if (!style.minimalMode) {
+            if (style.bankEnabled) drawTarget(canvas, r.secondaryPoint, dp(11f), targetColor, r.secondarySides.size >= 2)
+            drawTarget(canvas, r.mainPoint, dp(11f), Color.rgb(255, 210, 60), false, scope = true)
+        }
 
-        if (style.controlsVisible && style.resizeMode) {
+        if (!style.minimalMode && style.controlsVisible && style.resizeMode) {
             handles.moveHandle?.let { drawMoveHandle(canvas, it) }
             handles.edges.forEachIndexed { i, p -> drawEdgeHandle(canvas, p, vertical = i % 2 == 1) }
         }
         if (style.showCoordinates) drawCoordinates(canvas, r)
+        analysis?.let { drawAnalysis(canvas, it, style) }
     }
 
     // ---------------------------------------------------------------- area
+
+    private fun drawAnalysis(canvas: Canvas, a: Analysis, style: Style) {
+        val alpha = style.lineAlpha.coerceIn(90, 255)
+        val width = dp(style.lineWidthDp).coerceAtLeast(dp(1f))
+        for (ball in a.balls) {
+            val col = when (ball.kind) {
+                BallKind.CUE -> Color.WHITE
+                BallKind.BLACK -> Color.LTGRAY
+                BallKind.SOLID -> Color.rgb(55,210,135)
+                BallKind.STRIPE -> Color.rgb(255,180,55)
+                BallKind.UNKNOWN -> Color.GRAY
+            }
+            strokePaint.color = col; strokePaint.alpha = alpha; strokePaint.strokeWidth = dp(1.3f)
+            canvas.drawCircle(ball.center.x.toFloat(),ball.center.y.toFloat(),ball.radius.toFloat()+dp(2f),strokePaint)
+            if (!style.minimalMode) {
+                textPaint.color = col
+                canvas.drawText(ball.kind.label,ball.center.x.toFloat()+ball.radius.toFloat()+dp(4f),ball.center.y.toFloat(),textPaint)
+                textPaint.color = Color.WHITE
+            }
+        }
+        val shot = a.shot ?: return
+        val green = Color.rgb(55, 240, 150)
+        drawSegment(canvas, Segment(shot.cue.center,shot.ghost,0),green,alpha,width)
+        drawSegment(canvas, Segment(shot.target.center,shot.pocket,0),green,alpha,width)
+        strokePaint.color = green; strokePaint.alpha = alpha; strokePaint.strokeWidth = width
+        canvas.drawCircle(shot.ghost.x.toFloat(),shot.ghost.y.toFloat(),shot.cue.radius.toFloat(),strokePaint)
+        a.physics?.let { sim ->
+            sim.cueBallPath.path.segments.forEach { drawSegment(canvas,it,Color.WHITE,alpha/2,width) }
+            sim.objectBallPath.path.segments.forEach { drawSegment(canvas,it,Color.rgb(200,120,255),alpha/2,width) }
+        }
+    }
 
     private fun drawArea(canvas: Canvas, r: GeometryResult, style: Style) {
         val b = r.bounds

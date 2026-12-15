@@ -20,6 +20,13 @@ import android.view.WindowManager
 import android.widget.Toast
 import com.geooverlay.app.R
 import com.geooverlay.app.geometry.GeometryEngine
+import com.geooverlay.app.geometry.ShotAnalysis
+import com.geooverlay.app.vision.BallClassification
+import com.geooverlay.app.vision.BallKind
+import com.geooverlay.app.vision.ObservedBall
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.Executors
 import com.geooverlay.app.geometry.Side
 import com.geooverlay.app.geometry.Vec2
 import com.geooverlay.app.ui.MainActivity
@@ -77,6 +84,15 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     private var resizeSnapshot: com.geooverlay.app.geometry.Bounds? = null
     private var density = 1f
     private var started = false
+    private var capturePending = false
+    private var captureGeneration = 0
+    private val analysisWorker = Executors.newSingleThreadExecutor()
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private var scanBalls: List<ObservedBall> = emptyList()
+    private var scanBounds: Bounds? = null
+    private var analysisGeneration = 0
+    private val expireAnalysis = Runnable { clearAnalysis() }
+
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -90,17 +106,23 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             @Suppress("DEPRECATION")
             val projData: Intent? = intent?.getParcelableExtra(EXTRA_PROJ_DATA)
             val withProjection = projData != null && projCode == Activity.RESULT_OK
-            startInForeground(withProjection)
-            if (!Settings.canDrawOverlays(this)) {
+            try {
+                startInForeground(withProjection)
+                if (!Settings.canDrawOverlays(this)) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                setupOverlay()
+                if (withProjection) magnifier.startCapture(projCode, projData!!, screenW, screenH)
+                started = true
+                isRunning = true
+            } catch (e: Exception) {
+                android.util.Log.e("GeoOverlay", "Avvio overlay fallito", e)
+                Toast.makeText(this, "Impossibile avviare l'overlay. Controlla i permessi.", Toast.LENGTH_LONG).show()
                 stopSelf()
-                return START_NOT_STICKY
             }
-            setupOverlay()
-            if (withProjection) magnifier.startCapture(projCode, projData!!, screenW, screenH)
-            started = true
-            isRunning = true
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     // ---------------------------------------------------------------- setup
@@ -118,7 +140,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
         canvasView = OverlayCanvasView(this, renderer)
         magnifier = Magnifier(this, wm, density)
-        quickMenu = QuickMenu(this, wm, density, settings)
+        quickMenu = QuickMenu(this, wm, density, settings, ::scanTable, ::clearAnalysis)
         wm.addView(canvasView, OverlayWindows.drawingParams())
 
         val cornerSize = (44 * density).toInt()
@@ -129,7 +151,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                     boundary.resizeFromCorner(c, totalDx, totalDy); refresh()
                 }
                 override fun onDragEnd() {}
-            }).also { it.attach() }
+            })
+            cornerHandles.getValue(c).attach()
         }
 
         for (e in Edge.values()) {
@@ -143,7 +166,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                     boundary.resizeFromEdge(e, totalDx, totalDy); refresh()
                 }
                 override fun onDragEnd() {}
-            }).also { it.attach() }
+            })
+            edgeHandles.getValue(e).attach()
         }
 
         moveHandle = HandleWindow(this, wm, (48 * density).toInt(), object : HandleWindow.Listener {
@@ -152,7 +176,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                 boundary.moveBy(totalDx, totalDy); refresh()
             }
             override fun onDragEnd() {}
-        }).also { it.attach() }
+        })
+        moveHandle.attach()
 
         // Maniglie sfalsate: si trascina da qui e il dito non copre il target.
         secondaryGrip = HandleWindow(this, wm, (52 * density).toInt(), object : HandleWindow.Listener {
@@ -165,7 +190,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             override fun onDragEnd() {
                 targets.save(); stopMagnifier()
             }
-        }).also { it.attach() }
+        })
+        secondaryGrip.attach()
 
         mainGrip = HandleWindow(this, wm, (56 * density).toInt(), object : HandleWindow.Listener {
             override fun onDragStart() {
@@ -177,7 +203,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             override fun onDragEnd() {
                 targets.save(); stopMagnifier()
             }
-        }).also { it.attach() }
+        })
+        mainGrip.attach()
 
         // Il secondario viene aggiunto prima del principale: se si sovrappongono, il principale ha la precedenza.
         secondaryHandle = HandleWindow(this, wm, (48 * density).toInt(), object : HandleWindow.Listener {
@@ -190,7 +217,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             override fun onDragEnd() {
                 targets.save(); stopMagnifier()
             }
-        }).also { it.attach() }
+        })
+        secondaryHandle.attach()
 
         mainHandle = HandleWindow(this, wm, (56 * density).toInt(), object : HandleWindow.Listener {
             override fun onDragStart() {
@@ -202,7 +230,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             override fun onDragEnd() {
                 targets.save(); stopMagnifier()
             }
-        }).also { it.attach() }
+        })
+        mainHandle.attach()
 
         controlBar = ControlBar(this, wm, density, object : ControlBar.Actions {
             override fun onToggleControls() {
@@ -218,6 +247,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             override fun onResizeToggle() = setResizeMode(!resizeMode, save = true)
             override fun onResizeCancel() = setResizeMode(false, save = false)
             override fun onStepSecondary(pixels: Double) {
+                if (scanBounds != null) clearAnalysis()
                 targets.stepSecondary(pixels); refresh()
             }
             override fun onStepEnd() = targets.save()
@@ -226,7 +256,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             }
             override fun onClose() = stopSelf()
-        }).also { it.attach() }
+        })
+        controlBar.attach()
 
         settings.register(this)
         applyHandleVisibility()
@@ -247,6 +278,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     private fun setResizeMode(on: Boolean, save: Boolean) {
         if (on == resizeMode) return
         if (on) {
+            clearAnalysis()
             resizeSnapshot = boundary.bounds
         } else {
             if (save) {
@@ -265,6 +297,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     }
 
     private fun startMagnifier(which: Int) {
+        clearAnalysis()
         dragTarget = which
         // La lente è stata tolta: la cattura dello schermo resta solo per l'aggancio e l'area automatica.
     }
@@ -279,11 +312,16 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
     /** Aggancio automatico: nasconde l'overlay un istante, cattura lo schermo e centra il target sulla biglia. */
     private fun snapMainToBall() {
-        if (!magnifier.isCapturing) return
+        if (!magnifier.isCapturing || capturePending) return
+        capturePending = true
+        val generation = ++captureGeneration
         val start = targets.mainPoint()
         canvasView.visibility = View.INVISIBLE
         magnifier.grab { bmp ->
+            if (!started || generation != captureGeneration) return@grab
+            capturePending = false
             canvasView.visibility = View.VISIBLE
+            if (targets.mainPoint().distanceTo(start) > 0.5) return@grab
             val center = bmp?.let { runCatching { findBall(it, start) }.getOrNull() }
             if (center != null) {
                 targets.setMainPoint(center)
@@ -295,12 +333,18 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
 
     /** Adatta l'area al piano del tavolo riconosciuto sullo schermo. */
     private fun autoSizeArea() {
+        clearAnalysis()
         if (!magnifier.isCapturing) {
             Toast.makeText(this, "Per l'area automatica serve il permesso di registrazione schermo: riavvia l'overlay", Toast.LENGTH_LONG).show()
             return
         }
+        if (capturePending) return
+        capturePending = true
+        val generation = ++captureGeneration
         canvasView.visibility = View.INVISIBLE
         magnifier.grab { bmp ->
+            if (!started || generation != captureGeneration) return@grab
+            capturePending = false
             canvasView.visibility = View.VISIBLE
             val box = bmp?.let { frame ->
                 runCatching {
@@ -372,8 +416,82 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         return Vec2(ball.x + x0 + 0.5, ball.y + y0 + 0.5)
     }
 
+    private fun clearAnalysis() {
+        analysisGeneration++
+        uiHandler.removeCallbacks(expireAnalysis)
+        scanBalls = emptyList()
+        scanBounds = null
+        if (started) refresh()
+    }
+
+    /** Scansione su richiesta; nessun tocco viene inviato all'app sottostante. */
+    private fun scanTable() {
+        if (capturePending || resizeMode) return
+        if (!magnifier.isCapturing) {
+            Toast.makeText(this, "Serve il permesso di cattura dello schermo", Toast.LENGTH_SHORT).show(); return
+        }
+        clearAnalysis()
+        val request = analysisGeneration
+        val bounds = boundary.bounds
+        capturePending = true
+        val generation = ++captureGeneration
+        canvasView.visibility = View.INVISIBLE
+        controlBar.setCaptureHidden(true)
+        magnifier.grab { bmp ->
+            if (!started || generation != captureGeneration) return@grab
+            canvasView.visibility = View.VISIBLE
+            controlBar.setCaptureHidden(false)
+            if (request != analysisGeneration) { capturePending = false; return@grab }
+            if (bmp == null) { capturePending = false; Toast.makeText(this, "Cattura non disponibile", Toast.LENGTH_SHORT).show(); return@grab }
+            // Copia privata prima che MediaProjection riutilizzi il bitmap. Il calcolo pesante è fuori dal thread UI.
+            val l = max(0, bounds.left.toInt()); val t = max(0, bounds.top.toInt())
+            val rr = min(min(bmp.width,screenW),bounds.right.toInt()); val bb = min(min(bmp.height,screenH),bounds.bottom.toInt())
+            val w = rr-l; val h = bb-t
+            if (w < 40 || h < 40) { capturePending = false; return@grab }
+            val pixels = runCatching { IntArray(w*h).also { bmp.getPixels(it,0,w,l,t,w,h) } }.getOrNull()
+            if (pixels == null) { capturePending = false; return@grab }
+            analysisWorker.execute {
+                val found = runCatching {
+                    // Limita le allocazioni delle trasformate di distanza su schermi ad alta risoluzione.
+                    val scale = if (w.toLong()*h > 900_000L) kotlin.math.ceil(kotlin.math.sqrt(w.toDouble()*h/900_000.0)).toInt() else 1
+                    val sw = w/scale; val sh = h/scale
+                    val reduced = if (scale == 1) pixels else IntArray(sw*sh) { i -> pixels[(i/sw*scale+scale/2)*w+i%sw*scale+scale/2] }
+                    val stride = max(1,min(sw,sh)/90)
+                    val samples = IntArray(((sw+stride-1)/stride)*((sh+stride-1)/stride))
+                    var n = 0
+                    for (y in 0 until sh step stride) for (x in 0 until sw step stride) samples[n++] = reduced[y*sw+x]
+                    val felt = BallDetector.estimateFelt(samples,n) ?: return@runCatching emptyList<ObservedBall>()
+                    val radius = min(sw,sh)/30.0
+                    BallDetector.detectAll(reduced,sw,sh,felt,radius).map {
+                        ObservedBall(Vec2(it.x*scale+l+scale/2+0.5,it.y*scale+t+scale/2+0.5),it.radius*scale,BallClassification.classify(reduced,sw,sh,it))
+                    }
+                }.getOrDefault(emptyList())
+                uiHandler.post {
+                    if (!started || generation != captureGeneration) return@post
+                    capturePending = false
+                    if (request != analysisGeneration || boundary.bounds != bounds || resizeMode) return@post
+                    scanBalls = found; scanBounds = bounds
+                    refresh()
+                    uiHandler.postDelayed(expireAnalysis, 15000)
+                    Toast.makeText(this, "Biglie rilevate: ${found.size}. Stima valida per la scena catturata.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun currentAnalysis(result: com.geooverlay.app.geometry.GeometryResult): DrawingRenderer.Analysis? {
+        if (scanBounds != result.bounds || scanBalls.isEmpty()) return null
+        val group = when(settings.analysisGroup) { 1 -> BallKind.SOLID; 2 -> BallKind.STRIPE; 3 -> BallKind.BLACK; else -> null }
+        val shot = ShotAnalysis.best(result.bounds,scanBalls,result.pockets,group)
+        val sim = if (settings.physicsEnabled && shot != null) runCatching {
+            ShotAnalysis.simulate(result.bounds,shot,settings.shotStrength.toDouble(),settings.restitution.toDouble(),
+                settings.spinAmount.toDouble(),settings.cushionRestitution.toDouble(),if(settings.pocketDetection) result.pockets else emptyList())
+        }.getOrNull() else null
+        return DrawingRenderer.Analysis(scanBalls,shot,sim)
+    }
+
     private fun applyHandleVisibility() {
-        val v = controlsVisible
+        val v = controlsVisible && (!settings.minimalMode || resizeMode)
         val r = v && resizeMode
         cornerHandles.values.forEach { it.setVisible(r) }
         edgeHandles.values.forEach { it.setVisible(r) }
@@ -410,6 +528,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                 controlsVisible = controlsVisible,
                 resizeMode = resizeMode,
                 bankEnabled = settings.bankEnabled,
+                minimalMode = settings.minimalMode && !resizeMode,
+                accentPreset = settings.accentPreset,
             ),
             DrawingRenderer.Handles(
                 moveHandle = movePoint,
@@ -420,6 +540,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                     emptyList()
                 },
             ),
+            currentAnalysis(result),
         )
 
         if (magnifierTarget != 0) {
@@ -468,7 +589,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         when (key) {
             SettingsManager.K_ASPECT -> boundary.applyAspectRatio(save = true)
             SettingsManager.K_GRIPS -> applyHandleVisibility()
-            SettingsManager.K_BANK -> applyHandleVisibility()
+            SettingsManager.K_BANK, SettingsManager.K_MINIMAL -> applyHandleVisibility()
             SettingsManager.K_RESET -> {
                 boundary.load()
                 boundary.save()
@@ -481,6 +602,12 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (!started) return
+        captureGeneration++
+        capturePending = false
+        canvasView.visibility = View.VISIBLE
+        controlBar.setCaptureHidden(false)
+        clearAnalysis()
+        quickMenu.hide()
         // Ruotando durante il resize, le modifiche non salvate vengono annullate.
         if (resizeMode) setResizeMode(false, save = false)
         val s = screenSize()
@@ -531,22 +658,26 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     }
 
     override fun onDestroy() {
-        if (started) {
-            settings.unregister(this)
-            targets.save()
-            controlBar.detach()
-            mainHandle.detach()
-            secondaryHandle.detach()
-            moveHandle.detach()
-            mainGrip.detach()
-            secondaryGrip.detach()
-            edgeHandles.values.forEach { it.detach() }
-            cornerHandles.values.forEach { it.detach() }
-            quickMenu.hide()
-            magnifier.release()
-            runCatching { wm.removeViewImmediate(canvasView) }
-        }
+        captureGeneration++
+        capturePending = false
+        uiHandler.removeCallbacksAndMessages(null)
+        analysisWorker.shutdownNow()
+        val wasStarted = started
         started = false
+        if (::settings.isInitialized) runCatching { settings.unregister(this) }
+        if (wasStarted && ::targets.isInitialized) runCatching { targets.save() }
+        if (::controlBar.isInitialized) runCatching { controlBar.detach() }
+        if (::mainHandle.isInitialized) runCatching { mainHandle.detach() }
+        if (::secondaryHandle.isInitialized) runCatching { secondaryHandle.detach() }
+        if (::moveHandle.isInitialized) runCatching { moveHandle.detach() }
+        if (::mainGrip.isInitialized) runCatching { mainGrip.detach() }
+        if (::secondaryGrip.isInitialized) runCatching { secondaryGrip.detach() }
+        edgeHandles.values.forEach { runCatching { it.detach() } }
+        cornerHandles.values.forEach { runCatching { it.detach() } }
+        if (::quickMenu.isInitialized) runCatching { quickMenu.hide() }
+        if (::magnifier.isInitialized) runCatching { magnifier.release() }
+        if (::wm.isInitialized && ::canvasView.isInitialized) runCatching { wm.removeViewImmediate(canvasView) }
+        stopForeground(STOP_FOREGROUND_REMOVE)
         isRunning = false
         super.onDestroy()
     }

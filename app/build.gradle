@@ -5,15 +5,15 @@ plugins {
 
 android {
     namespace 'com.geooverlay.app'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         applicationId 'com.geooverlay.app'
         minSdk 26
-        targetSdk 34
+        targetSdk 35
         // Numero di versione crescente a ogni compilazione su GitHub: Android lo installa come aggiornamento.
-        versionCode(Math.max(35, (System.getenv('GITHUB_RUN_NUMBER') ?: '35').toInteger()))
-        versionName('1.0.' + Math.max(35, (System.getenv('GITHUB_RUN_NUMBER') ?: '35').toInteger()))
+        versionCode(100 + (System.getenv('GITHUB_RUN_NUMBER') ?: '0').toInteger())
+        versionName('1.4.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0'))
     }
 
     // Chiave di firma fissa: le nuove versioni si installano sopra quella vecchia, senza perdere i dati.
@@ -31,7 +31,9 @@ android {
 
     buildTypes {
         debug {
-            signingConfig signingConfigs.fixed
+            if (rootProject.file('keystore/geooverlay-release.p12').exists()) {
+                signingConfig signingConfigs.fixed
+            }
         }
         release {
             minifyEnabled false

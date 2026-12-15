@@ -80,7 +80,7 @@ class BoundaryController(
 
     /** Ripristina un'area salvata in precedenza (annulla del resize). */
     fun restore(b: Bounds) {
-        bounds = b
+        bounds = clampToScreen(b)
     }
 
     /** Imposta un'area calcolata (es. dal riconoscimento del tavolo), entro i limiti dello schermo. */
@@ -145,10 +145,10 @@ class BoundaryController(
         var r = s.right
         var b = s.bottom
         when (edge) {
-            Edge.LEFT -> l = (s.left + totalDx).coerceIn(0.0, s.right - minSizePx)
-            Edge.RIGHT -> r = (s.right + totalDx).coerceIn(s.left + minSizePx, screenW.toDouble())
-            Edge.TOP -> t = (s.top + totalDy).coerceIn(0.0, s.bottom - minSizePx)
-            Edge.BOTTOM -> b = (s.bottom + totalDy).coerceIn(s.top + minSizePx, screenH.toDouble())
+            Edge.LEFT -> l = (s.left + totalDx).coerceIn(0.0, max(0.0, s.right - minSizePx))
+            Edge.RIGHT -> r = (s.right + totalDx).coerceIn(min(screenW.toDouble(), s.left + minSizePx), screenW.toDouble())
+            Edge.TOP -> t = (s.top + totalDy).coerceIn(0.0, max(0.0, s.bottom - minSizePx))
+            Edge.BOTTOM -> b = (s.bottom + totalDy).coerceIn(min(screenH.toDouble(), s.top + minSizePx), screenH.toDouble())
         }
         bounds = Bounds(l, t, r, b)
     }

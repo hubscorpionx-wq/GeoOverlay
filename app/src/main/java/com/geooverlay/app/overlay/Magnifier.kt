@@ -42,6 +42,7 @@ class Magnifier(
     private val handler = Handler(Looper.getMainLooper())
 
     private var projection: MediaProjection? = null
+    private var projectionCallback: MediaProjection.Callback? = null
     private var display: VirtualDisplay? = null
     private var reader: ImageReader? = null
     private var frame: Bitmap? = null
@@ -67,18 +68,25 @@ class Magnifier(
         val mpm = context.getSystemService(MediaProjectionManager::class.java)
         val p = runCatching { mpm.getMediaProjection(resultCode, data) }.getOrNull() ?: return
         projection = p
-        p.registerCallback(object : MediaProjection.Callback() {
+        val callback = object : MediaProjection.Callback() {
             override fun onStop() {
-                handler.post { release() }
+                if (projection === p) release()
             }
-        }, handler)
-        createDisplay(screenW, screenH)
+        }
+        projectionCallback = callback
+        val ready = runCatching {
+            p.registerCallback(callback, handler)
+            createDisplay(screenW, screenH)
+        }.isSuccess && display != null
+        if (!ready) release()
     }
 
     private fun createDisplay(w: Int, h: Int) {
         val p = projection ?: return
+        if (w <= 0 || h <= 0) return
         val old = reader
         val r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+        frameAt = 0L
         r.setOnImageAvailableListener({ onImage(it) }, handler)
         reader = r
         val dpi = context.resources.displayMetrics.densityDpi
@@ -91,18 +99,22 @@ class Magnifier(
                 )
             }.getOrNull()
         } else {
-            d.resize(w, h, dpi)
-            d.surface = r.surface
+            try {
+                d.resize(w, h, dpi)
+                d.surface = r.surface
+            } finally {
+                old?.close()
+            }
         }
-        old?.close()
     }
 
     /** Rotazione: la cattura segue le nuove dimensioni dello schermo. */
     fun onScreenSizeChanged(w: Int, h: Int) {
-        if (projection != null) createDisplay(w, h)
+        if (projection != null && runCatching { createDisplay(w, h) }.isFailure) release()
     }
 
     private fun onImage(r: ImageReader) {
+        if (r !== reader) return
         val img = runCatching { r.acquireLatestImage() }.getOrNull() ?: return
         try {
             if (!active && !grabbing) return
@@ -116,10 +128,11 @@ class Magnifier(
             if (bw <= 0 || rows <= 0) return
             var bmp = frame
             if (bmp == null || bmp.width != bw || bmp.height != rows) {
+                bmp?.recycle()
                 bmp = Bitmap.createBitmap(bw, rows, Bitmap.Config.ARGB_8888)
                 frame = bmp
             }
-            runCatching { bmp.copyPixelsFromBuffer(buffer) }
+            if (runCatching { bmp.copyPixelsFromBuffer(buffer) }.isFailure) return
             frameAt = SystemClock.uptimeMillis()
             view.invalidate()
         } finally {
@@ -132,7 +145,7 @@ class Magnifier(
      * Serve a riconoscere le biglie mentre l'overlay è nascosto.
      */
     fun grab(cb: (Bitmap?) -> Unit) {
-        if (projection == null) {
+        if (projection == null || display == null || grabbing) {
             cb(null)
             return
         }
@@ -141,6 +154,11 @@ class Magnifier(
         var tries = 0
         val check = object : Runnable {
             override fun run() {
+                if (projection == null || display == null) {
+                    grabbing = false
+                    cb(null)
+                    return
+                }
                 tries++
                 val fresh = frameAt > requested + 40
                 if (fresh || tries >= 5) {
@@ -190,14 +208,20 @@ class Magnifier(
 
     fun release() {
         hide()
-        display?.release()
+        runCatching { display?.release() }
         display = null
-        reader?.close()
+        runCatching { reader?.setOnImageAvailableListener(null, null) }
+        runCatching { reader?.close() }
         reader = null
         val p = projection
         projection = null
+        projectionCallback?.let { callback -> runCatching { p?.unregisterCallback(callback) } }
+        projectionCallback = null
         runCatching { p?.stop() }
+        frame?.recycle()
         frame = null
+        frameAt = 0L
+        grabbing = false
     }
 
     // ---------------------------------------------------------------- disegno

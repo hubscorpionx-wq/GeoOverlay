@@ -7,6 +7,11 @@ on:
 permissions:
   contents: write
 
+# Evita che una build precedente sovrascriva l'APK di una build più recente.
+concurrency:
+  group: geooverlay-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,24 +24,30 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Gradle 8.2.1
+      - name: Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.2.1
+          gradle-version: 8.7
 
       - name: Verifica chiave originale
         run: test -s keystore/geooverlay-release.p12
 
-      - name: Test unitari
+      - name: Android SDK 35
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+
+      - name: Test unitari (geometria e riconoscimento biglie)
         run: gradle testDebugUnitTest --no-daemon
 
       - name: Compila APK debug
         run: gradle assembleDebug --no-daemon
 
       - name: Rinomina APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk GeoOverlay.apk
+
+      - name: Verifica APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk GeoOverlay.apk
           unzip -tq GeoOverlay.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose GeoOverlay.apk
 
       - name: Carica APK (artefatto)
         uses: actions/upload-artifact@v4
@@ -52,4 +63,3 @@ jobs:
           body: "Scarica GeoOverlay.apk qui sotto e aprilo sul telefono per installarlo."
           make_latest: true
           files: GeoOverlay.apk
-

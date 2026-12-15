@@ -13,6 +13,29 @@ class SettingsManager(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    private val profiles = context.applicationContext.getSharedPreferences("geo_appearance_profiles", Context.MODE_PRIVATE)
+
+    /** Salva solo l'aspetto; non modifica area, target o impostazioni fisiche. */
+    fun saveAppearanceProfile(slot: Int) {
+        require(slot in 1..3)
+        profiles.edit().putBoolean("$slot.saved", true)
+            .putInt("$slot.alpha", lineAlpha).putFloat("$slot.width", lineWidthDp)
+            .putBoolean("$slot.minimal", minimalMode).putInt("$slot.accent", accentPreset)
+            .putBoolean("$slot.coords", showCoordinates).apply()
+    }
+
+    fun hasAppearanceProfile(slot: Int): Boolean = slot in 1..3 && profiles.getBoolean("$slot.saved", false)
+
+    fun restoreAppearanceProfile(slot: Int): Boolean {
+        if (!hasAppearanceProfile(slot)) return false
+        prefs.edit().putInt(K_ALPHA, profiles.getInt("$slot.alpha", 170).coerceIn(30, 255))
+            .putFloat(K_LINE_W, profiles.getFloat("$slot.width", 1.5f).let { if (it.isFinite()) it.coerceIn(0.5f, 6f) else 1.5f })
+            .putBoolean(K_MINIMAL, profiles.getBoolean("$slot.minimal", false))
+            .putInt("accent_preset", profiles.getInt("$slot.accent", 0).coerceIn(0, 3))
+            .putBoolean(K_SHOW_COORDS, profiles.getBoolean("$slot.coords", false)).apply()
+        return true
+    }
+
     // ---- Layout area (−1 = non ancora inizializzata)
     var areaLeft: Float
         get() = prefs.getFloat(K_AREA_L, -1f)
@@ -34,7 +57,7 @@ class SettingsManager(context: Context) {
         var t = prefs.getFloat(K_AREA_T + s, -1f)
         var w = prefs.getFloat(K_AREA_W + s, -1f)
         var h = prefs.getFloat(K_AREA_H + s, -1f)
-        if (!w.isFinite() || !h.isFinite() || w <= 0f || h <= 0f) {
+        if (w <= 0f || h <= 0f) {
             // Compatibilità con le versioni precedenti (un'unica area per entrambi gli orientamenti).
             l = areaLeft; t = areaTop; w = areaWidth; h = areaHeight
         }
@@ -42,7 +65,6 @@ class SettingsManager(context: Context) {
     }
 
     fun saveAreaFor(landscape: Boolean, l: Float, t: Float, w: Float, h: Float) {
-        if (!listOf(l, t, w, h).all { it.isFinite() } || l < 0f || t < 0f || w <= 0f || h <= 0f) return
         val s = if (landscape) SUFFIX_LAND else SUFFIX_PORT
         prefs.edit().putFloat(K_AREA_L + s, l).putFloat(K_AREA_T + s, t)
             .putFloat(K_AREA_W + s, w).putFloat(K_AREA_H + s, h).apply()
@@ -70,27 +92,27 @@ class SettingsManager(context: Context) {
 
     // ---- Preferenze grafiche / geometriche
     var bounces: Int
-        get() = prefs.getInt(K_BOUNCES, 2)
+        get() = prefs.getInt(K_BOUNCES, 2).coerceIn(0, MAX_BOUNCES)
         set(v) = prefs.edit().putInt(K_BOUNCES, v.coerceIn(0, MAX_BOUNCES)).apply()
 
     /** Opacità linee 0..255. */
     var lineAlpha: Int
-        get() = prefs.getInt(K_ALPHA, 170)
+        get() = prefs.getInt(K_ALPHA, 170).coerceIn(30, 255)
         set(v) = prefs.edit().putInt(K_ALPHA, v.coerceIn(30, 255)).apply()
 
     var lineWidthDp: Float
-        get() = prefs.getFloat(K_LINE_W, 1.5f)
-        set(v) = prefs.edit().putFloat(K_LINE_W, v.coerceIn(0.5f, 6f)).apply()
+        get() = prefs.getFloat(K_LINE_W, 1.5f).let { if (it.isFinite()) it.coerceIn(0.5f, 6f) else 1.5f }
+        set(v) = prefs.edit().putFloat(K_LINE_W, if (v.isFinite()) v.coerceIn(0.5f, 6f) else 1.5f).apply()
 
     /** Rapporto larghezza/altezza; 0 = libero. */
     var aspectRatio: Float
-        get() = prefs.getFloat(K_ASPECT, 2f)
-        set(v) = prefs.edit().putFloat(K_ASPECT, if (v < 0f) 0f else v).apply()
+        get() = prefs.getFloat(K_ASPECT, 2f).let { if (it.isFinite()) it.coerceAtLeast(0f) else 2f }
+        set(v) = prefs.edit().putFloat(K_ASPECT, if (v.isFinite()) v.coerceAtLeast(0f) else 2f).apply()
 
     /** Fattore di trascinamento dei target (1 = 1:1, 0.25 = precisione fine). */
     var dragSensitivity: Float
-        get() = prefs.getFloat(K_SENS, 1f)
-        set(v) = prefs.edit().putFloat(K_SENS, v.coerceIn(0.1f, 1f)).apply()
+        get() = prefs.getFloat(K_SENS, 1f).let { if (it.isFinite()) it.coerceIn(0.1f, 1f) else 1f }
+        set(v) = prefs.edit().putFloat(K_SENS, if (v.isFinite()) v.coerceIn(0.1f, 1f) else 1f).apply()
 
     var showPocketLines: Boolean
         get() = prefs.getBoolean(K_SHOW_POCKETS, true)
@@ -115,8 +137,8 @@ class SettingsManager(context: Context) {
 
     /** Posizione dei 6 punti finali: 0 = imbocco delle buche sul bordo, positivo verso l'interno, negativo verso la buca (dp). */
     var pocketInsetDp: Float
-        get() = prefs.getFloat(K_POCKET_INSET, 0f)
-        set(v) = prefs.edit().putFloat(K_POCKET_INSET, v.coerceIn(-30f, 80f)).apply()
+        get() = prefs.getFloat(K_POCKET_INSET, 0f).let { if (it.isFinite()) it.coerceIn(-30f, 80f) else 0f }
+        set(v) = prefs.edit().putFloat(K_POCKET_INSET, if (v.isFinite()) v.coerceIn(-30f, 80f) else 0f).apply()
 
     /** Aggancio automatico del target centrale al centro della biglia più vicina. */
     var autoSnap: Boolean
@@ -135,8 +157,43 @@ class SettingsManager(context: Context) {
 
     /** Ingrandimento della lente (es. 3 = 3×). */
     var magnifierZoom: Float
-        get() = prefs.getFloat(K_MAGNIFIER_ZOOM, 3f)
-        set(v) = prefs.edit().putFloat(K_MAGNIFIER_ZOOM, v.coerceIn(1.5f, 8f)).apply()
+        get() = prefs.getFloat(K_MAGNIFIER_ZOOM, 3f).let { if (it.isFinite()) it.coerceIn(1.5f, 8f) else 3f }
+        set(v) = prefs.edit().putFloat(K_MAGNIFIER_ZOOM, if (v.isFinite()) v.coerceIn(1.5f, 8f) else 3f).apply()
+
+    // ---- Fisica e interfaccia avanzata (persistite tra gli avvii)
+    /** Gruppo scelto manualmente: 0 entrambi, 1 intere, 2 strisce, 3 nera. */
+    var analysisGroup: Int
+        get() = prefs.getInt("analysis_group", 0).coerceIn(0, 3)
+        set(v) = prefs.edit().putInt("analysis_group", v.coerceIn(0, 3)).apply()
+    var shotStrength: Float
+        get() = prefs.getFloat("shot_strength", 0.65f).let { if (it.isFinite()) it.coerceIn(0.1f, 1f) else 0.65f }
+        set(v) = prefs.edit().putFloat("shot_strength", if (v.isFinite()) v.coerceIn(0.1f, 1f) else 0.65f).apply()
+    var physicsEnabled: Boolean
+        get() = prefs.getBoolean("physics_enabled", true)
+        set(v) = prefs.edit().putBoolean("physics_enabled", v).apply()
+    var restitution: Float
+        get() = prefs.getFloat("physics_restitution", 0.96f).let { if (it.isFinite()) it.coerceIn(0.5f, 1f) else 0.96f }
+        set(v) = prefs.edit().putFloat("physics_restitution", if (v.isFinite()) v.coerceIn(0.5f, 1f) else 0.96f).apply()
+    var spinAmount: Float
+        get() = prefs.getFloat("physics_spin", 0.12f).let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0.12f }
+        set(v) = prefs.edit().putFloat("physics_spin", if (v.isFinite()) v.coerceIn(0f, 1f) else 0.12f).apply()
+    var cushionRestitution: Float
+        get() = prefs.getFloat("cushion_restitution", 0.88f).let { if (it.isFinite()) it.coerceIn(0.5f, 1f) else 0.88f }
+        set(v) = prefs.edit().putFloat("cushion_restitution", if (v.isFinite()) v.coerceIn(0.5f, 1f) else 0.88f).apply()
+    var pocketDetection: Boolean
+        get() = prefs.getBoolean("pocket_detection", true)
+        set(v) = prefs.edit().putBoolean("pocket_detection", v).apply()
+    var minimalMode: Boolean
+        get() = prefs.getBoolean(K_MINIMAL, false)
+        set(v) = prefs.edit().putBoolean(K_MINIMAL, v).apply()
+    var accentPreset: Int
+        get() = prefs.getInt("accent_preset", 0).coerceIn(0, 3)
+        set(v) = prefs.edit().putInt("accent_preset", v.coerceIn(0, 3)).apply()
+
+    fun resetAppearance() {
+        prefs.edit().remove(K_ALPHA).remove(K_LINE_W).remove(K_MINIMAL)
+            .remove("accent_preset").remove(K_SHOW_COORDS).apply()
+    }
 
     /** Riporta area e target ai valori predefiniti (l'overlay attivo si riposiziona). */
     fun resetLayout() {
@@ -189,6 +246,7 @@ class SettingsManager(context: Context) {
         const val K_BANK = "bank_enabled"
         const val K_MAGNIFIER_ZOOM = "magnifier_zoom"
         const val K_RESET = "reset_token"
+        const val K_MINIMAL = "minimal_mode"
 
         /** Chiavi che il servizio aggiorna da solo durante il trascinamento (da ignorare nel listener). */
         val LAYOUT_KEYS = setOf(K_AREA_L, K_AREA_T, K_AREA_W, K_AREA_H, K_MAIN_U, K_MAIN_V, K_PERIM_T) +
