@@ -34,14 +34,15 @@ class SettingsManager(context: Context) {
         var t = prefs.getFloat(K_AREA_T + s, -1f)
         var w = prefs.getFloat(K_AREA_W + s, -1f)
         var h = prefs.getFloat(K_AREA_H + s, -1f)
-        if (w <= 0f || h <= 0f) {
+        if (!w.isFinite() || !h.isFinite() || w <= 0f || h <= 0f) {
             // Compatibilità con le versioni precedenti (un'unica area per entrambi gli orientamenti).
             l = areaLeft; t = areaTop; w = areaWidth; h = areaHeight
         }
-        return if (l < 0f || t < 0f || w <= 0f || h <= 0f) null else floatArrayOf(l, t, w, h)
+        return if (!listOf(l, t, w, h).all { it.isFinite() } || l < 0f || t < 0f || w <= 0f || h <= 0f) null else floatArrayOf(l, t, w, h)
     }
 
     fun saveAreaFor(landscape: Boolean, l: Float, t: Float, w: Float, h: Float) {
+        if (!listOf(l, t, w, h).all { it.isFinite() } || l < 0f || t < 0f || w <= 0f || h <= 0f) return
         val s = if (landscape) SUFFIX_LAND else SUFFIX_PORT
         prefs.edit().putFloat(K_AREA_L + s, l).putFloat(K_AREA_T + s, t)
             .putFloat(K_AREA_W + s, w).putFloat(K_AREA_H + s, h).apply()

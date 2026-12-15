@@ -40,7 +40,7 @@ class MainActivity : Activity() {
         val BG = Color.rgb(15, 17, 21)
         val CARD = Color.rgb(26, 29, 36)
         val CARD_STROKE = Color.rgb(38, 42, 52)
-        val ACCENT = Color.rgb(124, 92, 255)
+        val ACCENT = Color.rgb(0, 191, 255)
         val ACCENT_2 = Color.rgb(60, 200, 255)
         val TEXT = Color.rgb(236, 238, 242)
         val SUB = Color.rgb(154, 160, 170)
@@ -140,7 +140,7 @@ class MainActivity : Activity() {
             val on = k == i
             t.setTextColor(if (on) TEXT else SUB)
             t.typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            t.background = if (on) rounded(Color.argb(40, 124, 92, 255), 14f) else null
+            t.background = if (on) rounded(Color.argb(40, 0, 191, 255), 14f) else null
         }
         val page = when (i) {
             0 -> homePage()
@@ -402,7 +402,7 @@ class MainActivity : Activity() {
             text = icon
             textSize = 18f
             gravity = Gravity.CENTER
-            background = rounded(Color.argb(45, 124, 92, 255), 12f)
+            background = rounded(Color.argb(45, 0, 191, 255), 12f)
             layoutParams = LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { rightMargin = dp(12f) }
         })
         head.addView(text(title, 16f, TEXT, bold = true))

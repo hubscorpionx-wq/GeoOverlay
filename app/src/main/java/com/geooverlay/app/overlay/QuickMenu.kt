@@ -27,7 +27,7 @@ class QuickMenu(
     )
     private var root: View? = null
 
-    private val accent = Color.rgb(124, 92, 255)
+    private val accent = Color.rgb(0, 191, 255)
     private val off = Color.rgb(58, 62, 74)
 
     val isShowing get() = root != null
@@ -58,8 +58,8 @@ class QuickMenu(
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 cornerRadius = 18f * density
-                setColor(Color.argb(240, 22, 23, 32))
-                setStroke(dp(1f), Color.argb(80, 255, 255, 255))
+                setColor(Color.argb(245, 18, 29, 46))
+                setStroke(dp(1f), Color.argb(100, 0, 191, 255))
             }
             setPadding(dp(14f), dp(8f), dp(14f), dp(10f))
             elevation = 8f * density

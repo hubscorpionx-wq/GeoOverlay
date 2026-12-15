@@ -47,8 +47,8 @@ class ControlBar(
         gravity = Gravity.CENTER_VERTICAL
         background = GradientDrawable().apply {
             cornerRadius = 22f * density
-            setColor(Color.argb(200, 18, 16, 28))
-            setStroke(dp(1f), Color.argb(120, 255, 255, 255))
+            setColor(Color.argb(235, 8, 13, 24))
+            setStroke(dp(1f), Color.argb(120, 0, 191, 255))
         }
         setPadding(dp(4f), dp(2f), dp(4f), dp(2f))
         elevation = 6f * density
