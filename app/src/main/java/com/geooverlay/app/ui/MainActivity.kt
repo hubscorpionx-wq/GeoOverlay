@@ -117,13 +117,68 @@ class MainActivity : Activity() {
                         val canvas = android.graphics.Canvas(annotated)
                         val pen = android.graphics.Paint(3).apply { color = Color.CYAN; strokeWidth = 2f; style = android.graphics.Paint.Style.STROKE }
                         if (bounds != null) canvas.drawRect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat(), pen)
+                        var detected = 0
+                        if (bounds != null) {
+                            val samples = IntArray(w * h)
+                            var n = 0
+                            for (y in bounds.top.coerceAtLeast(0) until bounds.bottom.coerceAtMost(h) step 3)
+                                for (x in bounds.left.coerceAtLeast(0) until bounds.right.coerceAtMost(w) step 3)
+                                    samples[n++] = pixels[y * w + x]
+                            val felt = com.geooverlay.app.vision.BallDetector.estimateFelt(samples, n)
+                            if (felt != null) {
+                                val radius = (bounds.right - bounds.left) / 66.0
+                                val step = maxOf(5, radius.toInt() * 2)
+                                val seen = ArrayList<Pair<Double, Double>>()
+                                val hsv = FloatArray(3)
+                                for (y in bounds.top until bounds.bottom step step) for (x in bounds.left until bounds.right step step) {
+                                    val l = maxOf(0, x - step)
+                                    val t = maxOf(0, y - step)
+                                    val cw = minOf(w - l, step * 2 + 1)
+                                    val ch = minOf(h - t, step * 2 + 1)
+                                    if (cw < 3 || ch < 3) continue
+                                    val crop = IntArray(cw * ch) { i -> pixels[(t + i / cw) * w + l + i % cw] }
+                                    val b = com.geooverlay.app.vision.BallDetector.detect(crop, cw, ch, (x-l).toDouble(), (y-t).toDouble(), radius * 1.4, felt, openRadius = 1) ?: continue
+                                    if (!b.isReliable || b.radius !in radius * 0.65..radius * 1.5) continue
+                                    val bx = b.x + l
+                                    val by = b.y + t
+                                    if (seen.any { kotlin.math.hypot(it.first-bx,it.second-by) < radius * 1.5 }) continue
+                                    seen.add(bx to by)
+                                    var white = 0
+                                    var dark = 0
+                                    var total = 0
+                                    val rr = b.radius * 0.8
+                                    for (iy in (by-rr).toInt().coerceAtLeast(0)..(by+rr).toInt().coerceAtMost(h-1))
+                                        for (ix in (bx-rr).toInt().coerceAtLeast(0)..(bx+rr).toInt().coerceAtMost(w-1)) {
+                                            if (kotlin.math.hypot(ix-bx,iy-by)>rr) continue
+                                            com.geooverlay.app.vision.BallDetector.hsv(pixels[iy*w+ix],hsv)
+                                            total++
+                                            if (hsv[1]<0.25f && hsv[2]>0.65f) white++
+                                            if (hsv[2]<0.25f) dark++
+                                        }
+                                    val label = when {
+                                        total == 0 -> "?"
+                                        dark.toDouble()/total > 0.65 -> "8?"
+                                        white.toDouble()/total > 0.75 -> "Bianca?"
+                                        white.toDouble()/total > 0.25 -> "Spezzata?"
+                                        else -> "Intera?"
+                                    }
+                                    pen.color = Color.YELLOW
+                                    pen.style = android.graphics.Paint.Style.STROKE
+                                    canvas.drawCircle(bx.toFloat(),by.toFloat(),b.radius.toFloat(),pen)
+                                    pen.style = android.graphics.Paint.Style.FILL
+                                    pen.textSize = 12f
+                                    canvas.drawText(label,bx.toFloat(),(by-b.radius-3).toFloat(),pen)
+                                    detected++
+                                }
+                            }
+                        }
                         val image = android.widget.ImageView(this).apply {
                             setImageBitmap(annotated)
                             adjustViewBounds = true
                             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
                         }
                         android.app.AlertDialog.Builder(this@MainActivity)
-                            .setTitle(if (bounds != null) "Tavolo rilevato" else "Tavolo non riconosciuto")
+                            .setTitle(if (bounds != null) "Biglie candidate: $detected" else "Tavolo non riconosciuto")
                             .setView(image)
                             .setPositiveButton("Chiudi", null)
                             .show()
