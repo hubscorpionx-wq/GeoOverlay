@@ -118,6 +118,7 @@ class MainActivity : Activity() {
                         val pen = android.graphics.Paint(3).apply { color = Color.CYAN; strokeWidth = 2f; style = android.graphics.Paint.Style.STROKE }
                         if (bounds != null) canvas.drawRect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat(), pen)
                         var detected = 0
+                        val inventory = linkedMapOf<String, Int>()
                         if (bounds != null) {
                             val samples = IntArray(w * h)
                             var n = 0
@@ -169,6 +170,7 @@ class MainActivity : Activity() {
                                     pen.textSize = 12f
                                     canvas.drawText(label,bx.toFloat(),(by-b.radius-3).toFloat(),pen)
                                     detected++
+                                    inventory[label] = (inventory[label] ?: 0) + 1
                                 }
                             }
                         }
@@ -180,6 +182,7 @@ class MainActivity : Activity() {
                         android.app.AlertDialog.Builder(this@MainActivity)
                             .setTitle(if (bounds != null) "Biglie candidate: $detected" else "Tavolo non riconosciuto")
                             .setView(image)
+                            .setMessage(if (inventory.isEmpty()) "Nessuna biglia riconosciuta con affidabilità." else inventory.entries.joinToString("\n") { "${it.key}: ${it.value}" } + "\nClassificazione indicativa; verifica visivamente dopo la partita.")
                             .setPositiveButton("Chiudi", null)
                             .show()
                     }
