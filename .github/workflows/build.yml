@@ -1,64 +1,27 @@
 name: Build APK
-
 on:
   push:
   workflow_dispatch:
-
 permissions:
-  contents: write
-
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Gradle 8.2.1
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.2.1
-
-      - name: Chiave di firma fissa (creata una sola volta)
-        run: |
-          if [ ! -f keystore/geooverlay-release.p12 ]; then
-            mkdir -p keystore
-            keytool -genkeypair -storetype PKCS12 -keystore keystore/geooverlay-release.p12 \
-              -alias geooverlay -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass geooverlay-public -keypass geooverlay-public \
-              -dname "CN=GeoOverlay, O=hubscorpionx-wq"
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add keystore/geooverlay-release.p12
-            git commit -m "Chiave di firma fissa per gli aggiornamenti"
-            git push
-          fi
-
+      - name: Test unitari
+        run: gradle testDebugUnitTest --no-daemon
       - name: Compila APK debug
         run: gradle assembleDebug --no-daemon
-
-      - name: Rinomina APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk GeoOverlay.apk
-
-      - name: Carica APK (artefatto)
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: GeoOverlay-debug
-          path: GeoOverlay.apk
-
-      - name: Pubblica APK (link diretto per il telefono)
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: GeoOverlay (ultima build)
-          body: "Scarica GeoOverlay.apk qui sotto e aprilo sul telefono per installarlo."
-          make_latest: true
-          files: GeoOverlay.apk
-
-      - name: Test unitari (geometria e riconoscimento biglie)
-        run: gradle testDebugUnitTest --no-daemon
+          name: GeoOverlay-v2-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
