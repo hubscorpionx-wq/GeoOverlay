@@ -146,6 +146,9 @@ class MainActivity : Activity() {
                                     seen.add(bx to by)
                                     var white = 0
                                     var dark = 0
+                                    var colored = 0
+                                    var rimWhite = 0
+                                    var rimTotal = 0
                                     var total = 0
                                     val rr = b.radius * 0.8
                                     for (iy in (by-rr).toInt().coerceAtLeast(0)..(by+rr).toInt().coerceAtMost(h-1))
@@ -154,20 +157,25 @@ class MainActivity : Activity() {
                                             com.geooverlay.app.vision.BallDetector.hsv(pixels[iy*w+ix],hsv)
                                             total++
                                             if (hsv[1]<0.25f && hsv[2]>0.65f) white++
-                                            if (hsv[2]<0.25f) dark++
+                                            if (hsv[2]<0.38f) dark++
+                                            if (hsv[1]>0.38f && hsv[2]>0.30f) colored++
+                                            if (kotlin.math.hypot(ix-bx,iy-by)>b.radius*0.52) {
+                                                rimTotal++
+                                                if (hsv[1]<0.30f && hsv[2]>0.62f) rimWhite++
+                                            }
                                         }
                                     val label = when {
                                         total == 0 -> "?"
-                                        dark.toDouble()/total > 0.65 -> "8?"
-                                        white.toDouble()/total > 0.75 -> "Bianca?"
-                                        white.toDouble()/total > 0.25 -> "Spezzata?"
+                                        dark.toDouble()/total > 0.40 && colored.toDouble()/total < 0.18 -> "8?"
+                                        white.toDouble()/total > 0.48 && colored.toDouble()/total < 0.12 -> "Bianca?"
+                                        rimWhite.toDouble()/maxOf(1,rimTotal) > 0.24 -> "Spezzata?"
                                         else -> "Intera?"
                                     }
                                     pen.color = Color.YELLOW
                                     pen.style = android.graphics.Paint.Style.STROKE
                                     canvas.drawCircle(bx.toFloat(),by.toFloat(),b.radius.toFloat(),pen)
                                     pen.style = android.graphics.Paint.Style.FILL
-                                    pen.textSize = 12f
+                                    pen.textSize = 15f
                                     canvas.drawText(label,bx.toFloat(),(by-b.radius-3).toFloat(),pen)
                                     detected++
                                     inventory[label] = (inventory[label] ?: 0) + 1
