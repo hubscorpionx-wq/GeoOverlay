@@ -106,13 +106,24 @@ class MainActivity : Activity() {
                 try {
                     val bitmap = contentResolver.openInputStream(data.data!!)?.use { android.graphics.BitmapFactory.decodeStream(it) }
                     if (bitmap != null) {
+                        val scale = minOf(1f, 900f / maxOf(bitmap.width, bitmap.height))
+                        val sample = android.graphics.Bitmap.createScaledBitmap(bitmap, maxOf(1, (bitmap.width * scale).toInt()), maxOf(1, (bitmap.height * scale).toInt()), true)
+                        val w = sample.width
+                        val h = sample.height
+                        val pixels = IntArray(w * h)
+                        sample.getPixels(pixels, 0, w, 0, 0, w, h)
+                        val bounds = com.geooverlay.app.vision.TableDetector.detect(pixels, w, h, w / 2, h / 2)
+                        val annotated = sample.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+                        val canvas = android.graphics.Canvas(annotated)
+                        val pen = android.graphics.Paint(3).apply { color = Color.CYAN; strokeWidth = 2f; style = android.graphics.Paint.Style.STROKE }
+                        if (bounds != null) canvas.drawRect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat(), pen)
                         val image = android.widget.ImageView(this).apply {
-                            setImageBitmap(bitmap)
+                            setImageBitmap(annotated)
                             adjustViewBounds = true
                             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
                         }
                         android.app.AlertDialog.Builder(this@MainActivity)
-                            .setTitle("Immagine importata")
+                            .setTitle(if (bounds != null) "Tavolo rilevato" else "Tavolo non riconosciuto")
                             .setView(image)
                             .setPositiveButton("Chiudi", null)
                             .show()
