@@ -101,6 +101,28 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 73) {
+            if (resultCode == RESULT_OK && data?.data != null) {
+                try {
+                    val bitmap = contentResolver.openInputStream(data.data!!)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+                    if (bitmap != null) {
+                        val image = android.widget.ImageView(this).apply {
+                            setImageBitmap(bitmap)
+                            adjustViewBounds = true
+                            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                        }
+                        android.app.AlertDialog.Builder(this@MainActivity)
+                            .setTitle("Immagine importata")
+                            .setView(image)
+                            .setPositiveButton("Chiudi", null)
+                            .show()
+                    }
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Impossibile aprire immagine", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
         if (requestCode != REQ_PROJECTION) return
         if (resultCode == RESULT_OK && data != null) {
             OverlayService.start(this, resultCode, data)
@@ -204,6 +226,12 @@ class MainActivity : Activity() {
             setPadding(dp(4f), dp(8f), dp(4f), dp(18f))
         })
 
+        p.addView(primaryButton("Importa immagine", ACCENT_2) {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+            }, 73)
+        })
         p.addView(sectionTitle("Scorciatoie"))
         val quick = card()
         quick.addView(switchRow("Target sponda e traiettoria", "Il cerchio azzurro sul bordo con i rimbalzi", settings.bankEnabled) { settings.bankEnabled = it })
