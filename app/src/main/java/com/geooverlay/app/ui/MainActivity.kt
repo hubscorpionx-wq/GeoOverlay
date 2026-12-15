@@ -167,8 +167,8 @@ class MainActivity : Activity() {
                                     val label = when {
                                         total == 0 -> "?"
                                         dark.toDouble()/total > 0.40 && colored.toDouble()/total < 0.18 -> "8?"
-                                        white.toDouble()/total > 0.48 && colored.toDouble()/total < 0.12 -> "Bianca?"
-                                        rimWhite.toDouble()/maxOf(1,rimTotal) > 0.24 -> "Spezzata?"
+                                        white.toDouble()/total > 0.32 && colored.toDouble()/total < 0.22 -> "Bianca?"
+                                        rimWhite.toDouble()/maxOf(1,rimTotal) > 0.19 -> "Spezzata?"
                                         else -> "Intera?"
                                     }
                                     pen.color = Color.YELLOW
